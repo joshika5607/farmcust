@@ -1,0 +1,1914 @@
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { supabase } from "./supabase";
+import AdminPanel from "./AdminPanel";
+import "./App.css";
+
+const imageByName = {
+  apple: "https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=900",
+  banana: "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=900",
+  mango: "https://ichef.bbci.co.uk/images/ic/1920x1080/p06hk0h6.jpg",
+  orange: "https://images.unsplash.com/photo-1547514701-42782101795e?w=900",
+  grapes: "https://images.unsplash.com/photo-1537640538966-79f369143f8f?w=900",
+  papaya: "https://images.unsplash.com/photo-1517282009859-f000ec3b26fe?w=900",
+  pineapple: "https://cdn.zeptonow.com/production/ik-seo/cms/product_variant/cd196c76-029d-4bfa-b4c4-a6a3e1513a2d/Pineapple.jpeg",
+  potato: "https://images.unsplash.com/photo-1518977676601-b53f82aba655?w=900",
+  tomato: "https://images.unsplash.com/photo-1546094096-0df4bcaaa337?w=900",
+  carrot: "https://images.unsplash.com/photo-1445282768818-728615cc910a?w=900",
+  spinach: "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=900",
+  almond: "https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=900",
+  cashew: "https://nutessentials.com/cdn/shop/files/image_339f6702-bb52-4354-b44f-bfd2001a969b.png?v=1773145649&width=900",
+  pistachio: "https://cdn.salla.sa/VqAqal/8fd02b8d-8dbe-48e1-91e9-d6ac4d231668-1000x1000-Ju3oO74HYeImU3wGxSUkf3Bg2sBfCbYMrqANqGGY.png",
+  onion: "https://images.unsplash.com/photo-1688043045714-8f29c131eaf6?auto=format&fit=crop&fm=jpg&q=85&w=900",
+  raisin: "https://digital.loblaws.ca/PCX/20105070_KG/en/1/20105070_en_front_800.png",
+  cucumber: "https://images.unsplash.com/photo-1449300079323-02e209d9d3a6?auto=format&fit=crop&fm=jpg&q=85&w=900",
+  walnut: "https://zamaorganics.com/cdn/shop/files/dd_41.png?v=1753425530&width=1080",
+};
+
+const fallbackImage =
+  "https://images.unsplash.com/photo-1542838132-92c53300491e?w=900";
+
+const MAX_WEIGHT_UNITS = 20;
+
+function formatWeight(units) {
+  const grams = units * 250;
+
+  if (grams >= 1000) {
+    return `${grams / 1000} kg`;
+  }
+
+  return `${grams} gm`;
+}
+
+function getProductImage(product) {
+  const name = (product.name || "").toLowerCase();
+
+  if (name.includes("pineapple")) return imageByName.pineapple;
+  if (name.includes("walnut")) return imageByName.walnut;
+
+  if (product.image_url?.startsWith("https://")) {
+    return product.image_url;
+  }
+
+  const match = Object.keys(imageByName).find((key) =>
+    name.includes(key)
+  );
+
+  return match ? imageByName[match] : fallbackImage;
+}
+
+function normalizeCategory(value = "") {
+  const category = value.toLowerCase().trim();
+
+  if (category.includes("dry")) return "Dry Fruits";
+
+  if (category.includes("vegetable") || category === "veg") {
+    return "Vegetables";
+  }
+
+  if (category.includes("fruit")) return "Fruits";
+
+  return value;
+}
+
+const categoryTiles = [
+  {
+    name: "Fruits",
+    caption: "Sweet, seasonal & fresh",
+    image: "https://images.unsplash.com/photo-1610832958506-aa56368176cf?w=900",
+  },
+  {
+    name: "Vegetables",
+    caption: "Everyday farm goodness",
+    image: "https://images.unsplash.com/photo-1540420773420-3366772f4999?w=900",
+  },
+  {
+    name: "Dry Fruits",
+    caption: "Wholesome everyday snacks",
+    image: "https://images.unsplash.com/photo-1608797178974-15b35a64ede9?w=900",
+  },
+];
+
+const deliveryAreas = {
+  "524101": "Gudur",
+};
+
+const categories = ["All", "Fruits", "Vegetables", "Dry Fruits"];
+
+const trackingSteps = [
+  {
+    status: "Placed",
+    title: "Order Placed",
+    description: "We have received your order.",
+  },
+  {
+    status: "Confirmed",
+    title: "Order Confirmed",
+    description: "Your order has been confirmed.",
+  },
+  {
+    status: "Preparing",
+    title: "Preparing Your Order",
+    description: "We are getting your items ready.",
+  },
+  {
+    status: "Out for Delivery",
+    title: "Out for Delivery",
+    description: "Your order is on its way.",
+  },
+  {
+    status: "Delivered",
+    title: "Delivered",
+    description: "Your order has been delivered.",
+  },
+];
+
+function TrackingTimeline({ result }) {
+  if (!result) return null;
+
+  const currentStepIndex = trackingSteps.findIndex(
+    (step) => step.status === result.order_status
+  );
+
+  return (
+    <div className="tracking-progress">
+      <div className="tracking-order-heading">
+        <strong>Order #{result.order_id}</strong>
+        <span>Current status: {result.order_status}</span>
+      </div>
+
+      {currentStepIndex === -1 ? (
+        <p className="tracking-unknown-status">
+          Your order status is currently "{result.order_status}".
+          Please contact Farmcust for more information.
+        </p>
+      ) : (
+        <div className="tracking-steps">
+          {trackingSteps.map((step, index) => {
+            const completed = index < currentStepIndex;
+            const current = index === currentStepIndex;
+
+            return (
+              <div
+                className={`tracking-step ${
+                  completed ? "completed" : ""
+                } ${current ? "current" : ""}`}
+                key={step.status}
+              >
+                <div className="tracking-step-marker">
+                  {completed ? "✓" : current ? "●" : index + 1}
+                </div>
+
+                <div className="tracking-step-content">
+                  <strong>{step.title}</strong>
+                  <p>{step.description}</p>
+
+                  {current && (
+                    <span className="tracking-current-label">
+                      CURRENT STATUS
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function App() {
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [connection, setConnection] = useState("Connecting...");
+  const [productRefresh, setProductRefresh] = useState(0);
+
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("All");
+
+  // Cart stores the number of 250 gm portions for each product.
+  const [cart, setCart] = useState({});
+  const [selectedWeights, setSelectedWeights] = useState({});
+  const [cartOpen, setCartOpen] = useState(false);
+  const [cartMessage, setCartMessage] = useState("");
+
+  const toastTimer = useRef(null);
+  const shopSectionRef = useRef(null);
+
+  const [pincode, setPincode] = useState("");
+  const [deliveryPlace, setDeliveryPlace] = useState("India");
+  const [pincodeMessage, setPincodeMessage] = useState("");
+
+  const [user, setUser] = useState(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState("login");
+  const [accountOpen, setAccountOpen] = useState(false);
+
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [addresses, setAddresses] = useState([]);
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [addressLoading, setAddressLoading] = useState(false);
+  const [addressMessage, setAddressMessage] = useState("");
+  const [orderLoading, setOrderLoading] = useState(false);
+
+  const [orderHistory, setOrderHistory] = useState([]);
+  const [orderHistoryLoading, setOrderHistoryLoading] = useState(false);
+  const [orderHistoryMessage, setOrderHistoryMessage] = useState("");
+
+  // Order tracking
+  const [trackingOrderId, setTrackingOrderId] = useState("");
+  const [trackingPhone, setTrackingPhone] = useState("");
+  const [trackingResult, setTrackingResult] = useState(null);
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [trackingError, setTrackingError] = useState("");
+  const [trackingOpen, setTrackingOpen] = useState(false);
+
+  const [addressForm, setAddressForm] = useState({
+    full_name: "",
+    phone: "",
+    address_line: "",
+    city: "",
+    state: "",
+    pincode: "",
+  });
+
+  // Load products from Supabase.
+  useEffect(() => {
+    async function loadProducts() {
+      setLoading(true);
+
+      const { data, error } = await supabase
+        .from("products")
+        .select("*")
+        .order("id", { ascending: true });
+
+      if (error) {
+        console.error("Supabase products error:", error);
+        setConnection("Connection unavailable");
+      } else {
+        setProducts(
+          (data || []).map((product) => ({
+            ...product,
+            image: getProductImage(product),
+            displayCategory: normalizeCategory(product.category),
+            unit: "1 kg",
+          }))
+        );
+
+        setConnection("Connected");
+      }
+
+      setLoading(false);
+    }
+
+    loadProducts();
+  }, [productRefresh]);
+
+  // Check login status.
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setUser(data.session?.user ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // Load saved addresses.
+  async function loadAddresses() {
+    if (!user) return;
+
+    setAddressLoading(true);
+    setAddressMessage("");
+
+    const { data, error } = await supabase
+      .from("addresses")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      setAddressMessage(error.message);
+    } else {
+      const savedAddresses = data || [];
+      setAddresses(savedAddresses);
+
+      setSelectedAddressId((previous) => {
+        if (
+          previous &&
+          savedAddresses.some(
+            (address) => String(address.id) === String(previous)
+          )
+        ) {
+          return previous;
+        }
+
+        return savedAddresses.length
+          ? String(savedAddresses[0].id)
+          : "";
+      });
+    }
+
+    setAddressLoading(false);
+  }
+
+  // Track an order using order ID and registered mobile number.
+  async function trackOrder(event) {
+    event.preventDefault();
+
+    setTrackingResult(null);
+    setTrackingError("");
+
+    if (!trackingOrderId.trim() || !trackingPhone.trim()) {
+      setTrackingError("Please enter your order ID and mobile number.");
+      return;
+    }
+
+    if (!/^[0-9+\s()-]{10,16}$/.test(trackingPhone.trim())) {
+      setTrackingError("Please enter a valid mobile number.");
+      return;
+    }
+
+    setTrackingLoading(true);
+
+    try {
+      const { data, error } = await supabase.rpc("track_order", {
+        p_order_id: trackingOrderId.trim(),
+        p_phone: trackingPhone.trim(),
+      });
+
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        setTrackingError(
+          "No matching order found. Please check your order ID and mobile number."
+        );
+      } else {
+        setTrackingResult(data[0]);
+      }
+    } catch (error) {
+      console.error("Tracking error:", error);
+      setTrackingError("Unable to track your order. Please try again.");
+    } finally {
+      setTrackingLoading(false);
+    }
+  }
+
+  // Load customer order history.
+  async function loadOrderHistory() {
+    if (!user) return;
+
+    setOrderHistoryLoading(true);
+    setOrderHistoryMessage("");
+
+    const { data, error } = await supabase
+      .from("orders")
+      .select("id, total, status, payment_method, created_at, items")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Order history error:", error);
+      setOrderHistoryMessage(
+        "Could not load your orders. Please try again."
+      );
+    } else {
+      setOrderHistory(data || []);
+    }
+
+    setOrderHistoryLoading(false);
+  }
+
+  // Load addresses and order history when account opens.
+  useEffect(() => {
+    if (accountOpen && user) {
+      loadAddresses();
+      loadOrderHistory();
+    }
+  }, [accountOpen, user]);
+
+  // Load addresses when basket opens.
+  useEffect(() => {
+    if (cartOpen && user) {
+      loadAddresses();
+    }
+  }, [cartOpen, user]);
+
+  // Search and category filtering.
+  const filteredProducts = useMemo(() => {
+    const searchText = search.trim().toLowerCase();
+
+    return products.filter((product) => {
+      const matchesCategory =
+        category === "All" || product.displayCategory === category;
+
+      const searchableText = [
+        product.name,
+        product.category,
+        product.description,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      const matchesSearch =
+        searchText === "" || searchableText.includes(searchText);
+
+      return matchesCategory && matchesSearch;
+    });
+  }, [products, category, search]);
+
+  // Scroll to products when searching.
+  useEffect(() => {
+    if (!search.trim()) return;
+
+    const timer = window.setTimeout(() => {
+      shopSectionRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  // Convert the cart into weight-based cart items.
+  const cartItems = products
+    .filter((product) => cart[product.id])
+    .map((product) => {
+      const quantity = cart[product.id];
+      const weightGrams = quantity * 250;
+      const pricePer250g = Number(product.price) / 4;
+      const lineTotal = pricePer250g * quantity;
+
+      return {
+        ...product,
+        quantity,
+        weightGrams,
+        weightLabel: formatWeight(quantity),
+        pricePer250g,
+        lineTotal,
+      };
+    });
+
+  // Number of different products in the basket.
+  const cartCount = cartItems.length;
+
+  const total = cartItems.reduce(
+    (sum, item) => sum + item.lineTotal,
+    0
+  );
+
+  // Free delivery on orders of ₹99 or more; otherwise charge ₹27.
+  const shippingCharge = total >= 99 || total === 0 ? 0 : 27;
+  const grandTotal = total + shippingCharge;
+
+  function showCartMessage(message) {
+    setCartMessage(message);
+
+    if (toastTimer.current) {
+      window.clearTimeout(toastTimer.current);
+    }
+
+    toastTimer.current = window.setTimeout(() => {
+      setCartMessage("");
+    }, 5000);
+  }
+
+  // Add 250 gm portions to the cart.
+  function addToCart(id) {
+    const product = products.find((item) => item.id === id);
+
+    if (!product) return;
+
+    const currentUnits = cart[id] || 0;
+
+    if (currentUnits >= MAX_WEIGHT_UNITS) {
+      showCartMessage("Maximum order limit is 5 kg per product.");
+      return;
+    }
+
+    if (currentUnits === 0) {
+      const initialUnits = selectedWeights[id] || 1;
+
+      setCart((previous) => ({
+        ...previous,
+        [id]: Math.min(initialUnits, MAX_WEIGHT_UNITS),
+      }));
+    } else {
+      setCart((previous) => ({
+        ...previous,
+        [id]: Math.min(previous[id] + 1, MAX_WEIGHT_UNITS),
+      }));
+    }
+
+    showCartMessage(`${product.name} added to your basket`);
+  }
+
+  // Remove 250 gm portions from the cart.
+  function removeFromCart(id) {
+    setCart((previous) => {
+      const updated = { ...previous };
+
+      if (updated[id] > 1) {
+        updated[id] -= 1;
+      } else {
+        delete updated[id];
+      }
+
+      return updated;
+    });
+  }
+
+  // Check delivery PIN code.
+  function checkPincode(event) {
+    event.preventDefault();
+
+    const cleanedPincode = pincode.trim();
+
+    if (!/^[0-9]{6}$/.test(cleanedPincode)) {
+      setPincodeMessage("Please enter a valid 6-digit PIN code.");
+      return;
+    }
+
+    const place = deliveryAreas[cleanedPincode];
+
+    if (place) {
+      setDeliveryPlace(place);
+      setPincodeMessage(`Great! We deliver to ${place}.`);
+    } else {
+      setDeliveryPlace("India");
+      setPincodeMessage(
+        "Delivery availability for this PIN code is not confirmed yet."
+      );
+    }
+  }
+
+  // Login and signup.
+  async function handleAuthSubmit(event) {
+    event.preventDefault();
+    setAuthLoading(true);
+    setAuthMessage("");
+
+    try {
+      if (authMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              full_name: fullName,
+            },
+          },
+        });
+
+        if (error) throw error;
+
+        setAuthMessage(
+          data.session
+            ? "Your Farmcust account has been created."
+            : "Account created. Please check your email to confirm your account."
+        );
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+
+        if (error) throw error;
+
+        setAuthMessage("Login successful!");
+        setPassword("");
+        setAuthOpen(false);
+      }
+    } catch (error) {
+      setAuthMessage(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  // Logout.
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      showCartMessage(error.message);
+      return;
+    }
+
+    setUser(null);
+    setAddresses([]);
+    setSelectedAddressId("");
+    setOrderHistory([]);
+    setOrderHistoryMessage("");
+    setAccountOpen(false);
+    setCartOpen(false);
+  }
+
+  // Save delivery address.
+  async function saveAddress(event) {
+    event.preventDefault();
+
+    if (!user) return;
+
+    setAddressLoading(true);
+    setAddressMessage("");
+
+    const { error } = await supabase.from("addresses").insert({
+      user_id: user.id,
+      ...addressForm,
+    });
+
+    if (error) {
+      setAddressMessage(error.message);
+      setAddressLoading(false);
+    } else {
+      setAddressForm({
+        full_name: "",
+        phone: "",
+        address_line: "",
+        city: "",
+        state: "",
+        pincode: "",
+      });
+
+      await loadAddresses();
+      setAddressMessage("Address saved successfully.");
+    }
+
+    setAddressLoading(false);
+  }
+
+  // Save order in Supabase, then open WhatsApp.
+  async function placeOrderOnWhatsApp() {
+    if (orderLoading) return;
+
+    if (!user) {
+      setCartOpen(false);
+      setAuthMode("login");
+      setAuthMessage("Please log in before placing your order.");
+      setAuthOpen(true);
+      return;
+    }
+
+    if (cartItems.length === 0) {
+      setAddressMessage("Your basket is empty.");
+      return;
+    }
+
+    if (addresses.length === 0) {
+      setAddressMessage("Please add a delivery address before ordering.");
+      return;
+    }
+
+    const selectedAddress = addresses.find(
+      (address) =>
+        String(address.id) === String(selectedAddressId)
+    );
+
+    if (!selectedAddress) {
+      setAddressMessage("Please select a delivery address.");
+      return;
+    }
+
+    const orderItems = cartItems.map((item) => ({
+      product_id: Number(item.id),
+      product_name: item.name,
+      quantity: Number(item.quantity),
+      weight_grams: item.weightGrams,
+      weight_label: item.weightLabel,
+      price: Number(item.pricePer250g),
+      line_total: Number(item.lineTotal),
+    }));
+
+    const invalidItem = orderItems.some(
+      (item) =>
+        !Number.isSafeInteger(item.product_id) ||
+        !Number.isFinite(item.price) ||
+        item.price < 0 ||
+        !Number.isInteger(item.quantity) ||
+        item.quantity < 1 ||
+        item.quantity > MAX_WEIGHT_UNITS ||
+        !Number.isFinite(item.line_total)
+    );
+
+    if (invalidItem) {
+      setAddressMessage(
+        "Some product details are invalid. Please refresh and try again."
+      );
+      return;
+    }
+
+    const orderSubtotal = orderItems.reduce(
+      (sum, item) => sum + item.line_total,
+      0
+    );
+    const deliveryCharge = orderSubtotal >= 99 ? 0 : 27;
+    const orderTotal = orderSubtotal + deliveryCharge;
+
+    const deliveryAddress = [
+      selectedAddress.address_line,
+      selectedAddress.city,
+      selectedAddress.state,
+      selectedAddress.pincode,
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+    // Open a blank tab first so the browser does not block WhatsApp.
+    const whatsappWindow = window.open("about:blank", "_blank");
+
+    if (!whatsappWindow) {
+      setAddressMessage(
+        "Your browser blocked the WhatsApp window. Please allow pop-ups for this website and try again. Your order has not been saved."
+      );
+      return;
+    }
+
+    setOrderLoading(true);
+    setAddressMessage("Saving your order...");
+
+    try {
+      const { data: savedOrder, error: orderError } = await supabase
+        .from("orders")
+        .insert({
+          user_id: user.id,
+          full_name: selectedAddress.full_name,
+          phone: selectedAddress.phone,
+          address_line: selectedAddress.address_line,
+          city: selectedAddress.city,
+          state: selectedAddress.state,
+          pincode: selectedAddress.pincode,
+          total: orderTotal,
+          status: "Placed",
+          items: orderItems,
+          payment_method: "COD",
+        })
+        .select("id")
+        .single();
+
+      if (orderError) throw orderError;
+
+      // Keep the existing order_items table columns.
+      // quantity is stored as 250 gm portions.
+      const rows = orderItems.map((item) => ({
+        order_id: savedOrder.id,
+        product_id: item.product_id,
+        product_name: item.product_name,
+        quantity: item.quantity,
+        price: item.price,
+      }));
+
+      const { error: itemsError } = await supabase
+        .from("order_items")
+        .insert(rows);
+
+      if (itemsError) {
+        throw new Error(
+          `Order #${savedOrder.id} was saved, but its product details could not be saved: ${itemsError.message}`
+        );
+      }
+
+      const productList = orderItems
+        .map(
+          (item, index) =>
+            `${index + 1}. ${item.product_name} - ${item.weight_label} = ₹${item.line_total.toFixed(2)}`
+        )
+        .join("\n");
+
+      const message = `Hello Farmcust! I would like to place an order.
+
+Order ID: ${savedOrder.id}
+
+CUSTOMER DETAILS
+Name: ${selectedAddress.full_name}
+Phone: ${selectedAddress.phone}
+
+DELIVERY ADDRESS
+${deliveryAddress}
+
+ORDER DETAILS
+${productList}
+
+Subtotal: ₹${orderSubtotal.toFixed(2)}
+Delivery Charge: ${deliveryCharge === 0 ? "FREE" : `₹${deliveryCharge.toFixed(2)}`}
+Total Amount: ₹${orderTotal.toFixed(2)}
+
+Payment Method: Cash on Delivery (COD)
+
+Thank you for choosing Farmcust!`;
+
+      const whatsappUrl =
+        "https://wa.me/919550201119?text=" +
+        encodeURIComponent(message);
+
+      whatsappWindow.location.href = whatsappUrl;
+
+      setAddressMessage("");
+      setCartOpen(false);
+      setCart({});
+      setSelectedWeights({});
+
+      showCartMessage(
+        `Order #${savedOrder.id} saved! Please press Send in WhatsApp.`
+      );
+    } catch (error) {
+      console.error("Order saving error:", error);
+
+      whatsappWindow.close();
+
+      setAddressMessage(
+        `Could not complete checkout: ${error.message}`
+      );
+    } finally {
+      setOrderLoading(false);
+    }
+  }
+
+  return (
+    <div className="farmcust">
+      <header className="site-header">
+        <div className="topbar page-width">
+          <a className="wordmark" href="#home">
+            FARMCUST
+            <span>FRESH FROM FARM TO HOME</span>
+          </a>
+
+          <label className="search-field">
+            <span>⌕</span>
+            <input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+
+                if (event.target.value.trim()) {
+                  setCategory("All");
+                }
+              }}
+              placeholder="Search fruits, vegetables or dry fruits..."
+            />
+          </label>
+
+          <div className="delivery-label">
+            <span>⌖</span>
+            <div>
+              <small>DELIVERING TO</small>
+              <strong>
+                {deliveryPlace} <span>⌄</span>
+              </strong>
+            </div>
+          </div>
+
+          <div className="header-actions">
+            <button
+              type="button"
+              className="header-action track-header-button"
+              onClick={() => {
+                setTrackingError("");
+                setTrackingResult(null);
+                setTrackingOpen(true);
+              }}
+            >
+              <span>📦</span>
+              Track Order
+            </button>
+
+            {user ? (
+              <>
+                <button
+                  className="header-action"
+                  onClick={() => setAccountOpen(true)}
+                >
+                  <span>♙</span>
+                  Account
+                </button>
+
+                <button
+                  className="header-action logout-action"
+                  onClick={handleLogout}
+                >
+                  Logout
+                </button>
+              </>
+            ) : (
+              <button
+                className="header-action"
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthMessage("");
+                  setAuthOpen(true);
+                }}
+              >
+                <span>♙</span>
+                Account
+              </button>
+            )}
+
+            <button
+              className="header-action basket-action"
+              onClick={() => setCartOpen(true)}
+            >
+              <span>
+                ♧<i>{cartCount}</i>
+              </span>
+              View Cart
+            </button>
+          </div>
+        </div>
+
+        <div className="pincode-area page-width">
+          <form onSubmit={checkPincode} className="pincode-form">
+            <label htmlFor="delivery-pincode">
+              Check delivery availability:
+            </label>
+
+            <input
+              id="delivery-pincode"
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="Enter 6-digit PIN code"
+              value={pincode}
+              onChange={(event) =>
+                setPincode(event.target.value.replace(/\D/g, ""))
+              }
+            />
+
+            <button type="submit">Check</button>
+          </form>
+
+          {pincodeMessage && (
+            <p className="pincode-message">{pincodeMessage}</p>
+          )}
+        </div>
+
+        <nav className="category-nav page-width">
+          {categories.map((item) => (
+            <button
+              key={item}
+              className={category === item ? "nav-active" : ""}
+              onClick={() => {
+                setCategory(item);
+                document
+                  .getElementById("shop")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              {item === "All" ? "All Products" : item}
+            </button>
+          ))}
+
+          <span className="freshness-note">
+            ♧ &nbsp;Freshness guaranteed
+          </span>
+        </nav>
+      </header>
+
+      <main id="home">
+        {/* Premium Farmcust Hero Banner */}
+        <section className="hero">
+          <img
+            className="hero-photo"
+            src="/farmcust-hero-fruit.jpg"
+            alt="Fresh seasonal fruits"
+          />
+
+          <div className="hero-inner page-width">
+            <div className="hero-copy">
+              <h1>
+                Nature's finest,
+                <br />
+                delivered fresh.
+              </h1>
+
+              <p>
+                Extraordinary fruits, vegetables and dry fruits,
+                selected with care and delivered to your door.
+              </p>
+
+              <button
+                className="primary-button"
+                onClick={() =>
+                  document
+                    .getElementById("shop")
+                    ?.scrollIntoView({ behavior: "smooth" })
+                }
+              >
+                Shop the season <span>→</span>
+              </button>
+
+              <div className="hero-promises">
+                <span>
+                  ♧ <small>Hand selected<br />for quality</small>
+                </span>
+
+                <span>
+                  ♧ <small>Fresh delivery<br />to your doorstep</small>
+                </span>
+
+                <span>
+                  ♡ <small>A healthier,<br />happier you</small>
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="category-tiles page-width">
+          {categoryTiles.map((tile) => (
+            <button
+              className="category-tile"
+              key={tile.name}
+              onClick={() => {
+                setCategory(tile.name);
+                document
+                  .getElementById("shop")
+                  ?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              <img src={tile.image} alt="" />
+              <span className="tile-shade" />
+              <span className="tile-copy">
+                <strong>{tile.name}</strong>
+                <small>{tile.caption} →</small>
+              </span>
+            </button>
+          ))}
+        </section>
+
+        <section
+          className="products-section page-width"
+          id="shop"
+          ref={shopSectionRef}
+        >
+          <div className="section-title">
+            <div>
+              <span className="eyebrow">
+                FRESH PICKS FOR EVERY DAY
+              </span>
+
+              <h2>
+                {search.trim()
+                  ? `Search results for "${search}"`
+                  : category === "All"
+                    ? "Our favourites"
+                    : category}
+              </h2>
+            </div>
+
+            <span className="result-count">
+              {filteredProducts.length} products <span>→</span>
+            </span>
+          </div>
+
+          {loading ? (
+            <p className="empty-state">
+              Gathering the freshest picks...
+            </p>
+          ) : (
+            <div className="product-grid">
+              {filteredProducts.map((product) => {
+                const selectedUnits = selectedWeights[product.id] || 1;
+                const currentUnits = cart[product.id] || 0;
+                const displayedUnits = currentUnits || selectedUnits;
+                const displayedPrice =
+                  (Number(product.price) / 4) * displayedUnits;
+
+                return (
+                  <article className="product-card" key={product.id}>
+                    <div className="product-image-wrap">
+                      <img
+  src={product.image}
+  alt={product.name}
+  loading="lazy"
+  decoding="async"
+/>
+                      <span className="fresh-tag">FRESH PICK</span>
+                    </div>
+
+                    <div className="product-details">
+                      <div className="product-name-row">
+                        <h3>{product.name}</h3>
+                      </div>
+
+                      <div className="product-weight-area">
+                        <label htmlFor={`weight-${product.id}`}>
+                          Choose weight
+                        </label>
+
+                        <select
+                          id={`weight-${product.id}`}
+                          value={selectedUnits}
+                          disabled={currentUnits > 0}
+                          onChange={(event) =>
+                            setSelectedWeights((previous) => ({
+                              ...previous,
+                              [product.id]: Number(event.target.value),
+                            }))
+                          }
+                        >
+                          <option value={1}>250 gm</option>
+                          <option value={2}>500 gm</option>
+                          <option value={4}>1 kg</option>
+                        </select>
+                      </div>
+
+                      <div className="product-buy-row">
+                        <strong>
+                          ₹{displayedPrice.toFixed(2)}
+                        </strong>
+
+                        {currentUnits > 0 ? (
+                          <div className="product-quantity">
+                            <button
+                              type="button"
+                              onClick={() => removeFromCart(product.id)}
+                            >
+                              −
+                            </button>
+
+                            <span>{formatWeight(currentUnits)}</span>
+
+                            <button
+                              type="button"
+                              disabled={currentUnits >= MAX_WEIGHT_UNITS}
+                              onClick={() => addToCart(product.id)}
+                            >
+                              +
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Add ${product.name} to basket`}
+                            onClick={() => addToCart(product.id)}
+                          >
+                            +
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+
+              {filteredProducts.length === 0 && (
+                <p className="empty-state">
+                  No products found. Try another search.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+
+        <AdminPanel
+          user={user}
+          onProductsChanged={() =>
+            setProductRefresh((previous) => previous + 1)
+          }
+        />
+
+        {/* Existing tracking section */}
+        <section className="tracking-section page-width" id="tracking">
+          <div className="tracking-content">
+            <span className="eyebrow">YOUR FARMCUST ORDER</span>
+
+            <h2>Track your delivery</h2>
+
+            <p>
+              Enter your order ID and registered mobile number
+              to check your delivery status.
+            </p>
+
+            <form onSubmit={trackOrder} className="tracking-form">
+              <input
+                type="text"
+                placeholder="Enter your Order ID"
+                value={trackingOrderId}
+                onChange={(event) =>
+                  setTrackingOrderId(event.target.value)
+                }
+                required
+              />
+
+              <input
+                type="tel"
+                placeholder="Registered mobile number"
+                value={trackingPhone}
+                onChange={(event) =>
+                  setTrackingPhone(event.target.value)
+                }
+                required
+              />
+
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={trackingLoading}
+              >
+                {trackingLoading ? "Checking..." : "Track My Order"}
+              </button>
+            </form>
+
+            {trackingError && (
+              <p className="form-message">{trackingError}</p>
+            )}
+
+            <TrackingTimeline result={trackingResult} />
+          </div>
+        </section>
+
+        <section className="promise-strip page-width">
+          <div>
+            <span>♧</span>
+            <strong>Farm fresh</strong>
+            <small>Carefully selected produce</small>
+          </div>
+
+          <div>
+            <span>↗</span>
+            <strong>Fresh delivery</strong>
+            <small>At your doorstep</small>
+          </div>
+
+          <div>
+            <span>♡</span>
+            <strong>Quality first</strong>
+            <small>Goodness in every order</small>
+          </div>
+        </section>
+      </main>
+
+      <footer className="site-footer">
+        <div className="page-width footer-inner">
+          <div>
+            <a className="wordmark footer-wordmark" href="#home">
+              FARMCUST
+              <span>FRESH FROM FARM TO HOME</span>
+            </a>
+            <p>Everyday goodness, delivered fresh.</p>
+          </div>
+
+          <small>© 2026 Farmcust. All rights reserved.</small>
+          <small>Supabase: {connection}</small>
+        </div>
+      </footer>
+
+      {cartCount > 0 && !cartOpen && (
+        <div className="floating-cart-bar">
+          <button
+            type="button"
+            className="floating-cart-button"
+            onClick={() => setCartOpen(true)}
+          >
+            <span>Go to Cart</span>
+            <span>
+              {cartCount} products · ₹{total.toFixed(2)} →
+            </span>
+          </button>
+        </div>
+      )}
+
+      {cartMessage && (
+        <div className="toast-message">
+          ✓ &nbsp;{cartMessage}
+        </div>
+      )}
+
+      {/* Track Order popup */}
+      {trackingOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setTrackingOpen(false)}
+        >
+          <section
+            className="modal-card tracking-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="modal-close"
+              onClick={() => setTrackingOpen(false)}
+            >
+              ×
+            </button>
+
+            <span className="eyebrow">YOUR FARMCUST ORDER</span>
+            <h2>Track your delivery</h2>
+
+            <p className="modal-intro">
+              Enter your order ID and registered mobile number.
+            </p>
+
+            <form onSubmit={trackOrder} className="tracking-form">
+              <input
+                type="text"
+                placeholder="Enter your Order ID"
+                value={trackingOrderId}
+                onChange={(event) =>
+                  setTrackingOrderId(event.target.value)
+                }
+                required
+              />
+
+              <input
+                type="tel"
+                placeholder="Registered mobile number"
+                value={trackingPhone}
+                onChange={(event) =>
+                  setTrackingPhone(event.target.value)
+                }
+                required
+              />
+
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={trackingLoading}
+              >
+                {trackingLoading ? "Checking..." : "Track My Order"}
+              </button>
+            </form>
+
+            {trackingError && (
+              <p className="form-message">{trackingError}</p>
+            )}
+
+            <TrackingTimeline result={trackingResult} />
+          </section>
+        </div>
+      )}
+
+      {/* Login and signup popup */}
+      {authOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setAuthOpen(false)}
+        >
+          <section
+            className="modal-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              className="modal-close"
+              onClick={() => setAuthOpen(false)}
+            >
+              ×
+            </button>
+
+            <span className="eyebrow">WELCOME TO FARMCUST</span>
+
+            <h2>
+              {authMode === "login"
+                ? "Welcome back"
+                : "Create your account"}
+            </h2>
+
+            <p className="modal-intro">
+              Sign in for a fresher, simpler way to shop.
+            </p>
+
+            <form onSubmit={handleAuthSubmit} className="modal-form">
+              {authMode === "signup" && (
+                <input
+                  placeholder="Full name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                />
+              )}
+
+              <input
+                type="email"
+                placeholder="Email address"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+
+              <input
+                type="password"
+                placeholder="Password (minimum 6 characters)"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={6}
+                required
+              />
+
+              <button
+                className="primary-button form-submit"
+                disabled={authLoading}
+              >
+                {authLoading
+                  ? "Please wait..."
+                  : authMode === "login"
+                    ? "Login"
+                    : "Create account"}
+              </button>
+            </form>
+
+            {authMessage && (
+              <p className="form-message">{authMessage}</p>
+            )}
+
+            <p className="switch-auth">
+              {authMode === "login"
+                ? "New to Farmcust?"
+                : "Already have an account?"}
+
+              <button
+                onClick={() => {
+                  setAuthMode(
+                    authMode === "login" ? "signup" : "login"
+                  );
+                  setAuthMessage("");
+                }}
+              >
+                {authMode === "login"
+                  ? "Create account"
+                  : "Login"}
+              </button>
+            </p>
+          </section>
+        </div>
+      )}
+
+      {/* My Account popup */}
+      {accountOpen && user && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setAccountOpen(false)}
+        >
+          <section
+            className="modal-card account-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              className="modal-close"
+              onClick={() => setAccountOpen(false)}
+            >
+              ×
+            </button>
+
+            <span className="eyebrow">YOUR FARMCUST</span>
+            <h2>My account</h2>
+
+            <div className="account-info">
+              <strong>
+                {user.user_metadata?.full_name || "Farmcust Customer"}
+              </strong>
+              <span>{user.email}</span>
+            </div>
+
+            <div className="order-history">
+              <h3>My Orders</h3>
+
+              <button
+                type="button"
+                className="text-button"
+                onClick={loadOrderHistory}
+                disabled={orderHistoryLoading}
+              >
+                {orderHistoryLoading ? "Refreshing..." : "Refresh orders"}
+              </button>
+
+              {orderHistoryLoading && (
+                <p>Loading your orders...</p>
+              )}
+
+              {orderHistoryMessage && (
+                <p className="form-message">
+                  {orderHistoryMessage}
+                </p>
+              )}
+
+              {!orderHistoryLoading &&
+                !orderHistoryMessage &&
+                orderHistory.length === 0 && (
+                  <p className="muted-copy">
+                    You haven't placed any orders yet.
+                  </p>
+                )}
+
+              {orderHistory.map((order) => {
+                const items = Array.isArray(order.items)
+                  ? order.items
+                  : [];
+
+                return (
+                  <div className="saved-address" key={order.id}>
+                    <strong>Order #{order.id}</strong>
+
+                    <span>
+                      Date:{" "}
+                      {order.created_at
+                        ? new Date(order.created_at).toLocaleString("en-IN")
+                        : "Not available"}
+                    </span>
+
+                    <span>
+                      Status: <strong>{order.status}</strong>
+                    </span>
+
+                    <span>
+                      Payment: {order.payment_method || "COD"}
+                    </span>
+
+                    <div>
+                      <strong>Products:</strong>
+
+                      {items.length > 0 ? (
+                        items.map((item, index) => {
+                          const weightLabel =
+                            item.weight_label ||
+                            (item.weight_grams
+                              ? formatWeight(item.weight_grams / 250)
+                              : formatWeight(item.quantity));
+
+                          const lineTotal =
+                            item.line_total !== undefined
+                              ? Number(item.line_total)
+                              : Number(item.price) *
+                                Number(item.quantity);
+
+                          return (
+                            <p key={`${item.product_name}-${index}`}>
+                              {item.product_name} — {weightLabel} — ₹
+                              {lineTotal.toFixed(2)}
+                            </p>
+                          );
+                        })
+                      ) : (
+                        <p>Product details are unavailable.</p>
+                      )}
+                    </div>
+
+                    <strong>
+                      Total: ₹{Number(order.total).toFixed(2)}
+                    </strong>
+                  </div>
+                );
+              })}
+            </div>
+
+            <h3>Saved delivery addresses</h3>
+
+            {addressLoading && <p>Loading addresses...</p>}
+
+            {addresses.map((address) => (
+              <div className="saved-address" key={address.id}>
+                <strong>{address.full_name}</strong>
+                <span>{address.phone}</span>
+                <span>{address.address_line}</span>
+                <span>
+                  {address.city}, {address.state} - {address.pincode}
+                </span>
+              </div>
+            ))}
+
+            {!addressLoading && addresses.length === 0 && (
+              <p className="muted-copy">
+                You haven't saved an address yet.
+              </p>
+            )}
+
+            <form className="address-form" onSubmit={saveAddress}>
+              <h3>Add a delivery address</h3>
+
+              <input
+                placeholder="Full name"
+                value={addressForm.full_name}
+                onChange={(e) =>
+                  setAddressForm({
+                    ...addressForm,
+                    full_name: e.target.value,
+                  })
+                }
+                required
+              />
+
+              <input
+                placeholder="Phone number"
+                value={addressForm.phone}
+                onChange={(e) =>
+                  setAddressForm({
+                    ...addressForm,
+                    phone: e.target.value,
+                  })
+                }
+                required
+              />
+
+              <input
+                placeholder="House / street address"
+                value={addressForm.address_line}
+                onChange={(e) =>
+                  setAddressForm({
+                    ...addressForm,
+                    address_line: e.target.value,
+                  })
+                }
+                required
+              />
+
+              <div className="address-fields">
+                <input
+                  placeholder="City"
+                  value={addressForm.city}
+                  onChange={(e) =>
+                    setAddressForm({
+                      ...addressForm,
+                      city: e.target.value,
+                    })
+                  }
+                  required
+                />
+
+                <input
+                  placeholder="State"
+                  value={addressForm.state}
+                  onChange={(e) =>
+                    setAddressForm({
+                      ...addressForm,
+                      state: e.target.value,
+                    })
+                  }
+                  required
+                />
+              </div>
+
+              <input
+                placeholder="PIN code"
+                value={addressForm.pincode}
+                onChange={(e) =>
+                  setAddressForm({
+                    ...addressForm,
+                    pincode: e.target.value,
+                  })
+                }
+                required
+              />
+
+              <button
+                className="primary-button form-submit"
+                disabled={addressLoading}
+              >
+                {addressLoading ? "Saving..." : "Save address"}
+              </button>
+            </form>
+
+            {addressMessage && (
+              <p className="form-message">{addressMessage}</p>
+            )}
+
+            <button className="text-button" onClick={handleLogout}>
+              Log out
+            </button>
+          </section>
+        </div>
+      )}
+
+      {/* Shopping basket */}
+      {cartOpen && (
+        <div
+          className="modal-backdrop cart-backdrop"
+          onClick={() => setCartOpen(false)}
+        >
+          <aside
+            className="basket-drawer"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="drawer-heading">
+              <div>
+                <span className="eyebrow">YOUR SELECTION</span>
+                <h2>Your basket ({cartCount})</h2>
+              </div>
+
+              <button
+                className="modal-close inline-close"
+                onClick={() => setCartOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            {cartItems.length === 0 ? (
+              <p className="empty-state">
+                Your basket is empty. Let's find something fresh.
+              </p>
+            ) : (
+              <>
+                <div className="basket-items">
+                  {cartItems.map((item) => (
+                    <div className="basket-item" key={item.id}>
+                      <img src={item.image} alt={item.name} />
+
+                      <div className="basket-item-info">
+                        <strong>{item.name}</strong>
+
+                        <span>
+                          {item.weightLabel} · ₹{item.lineTotal.toFixed(2)}
+                        </span>
+
+                        <div className="quantity-control">
+                          <button
+                            type="button"
+                            onClick={() => removeFromCart(item.id)}
+                          >
+                            −
+                          </button>
+
+                          <span>{item.weightLabel}</span>
+
+                          <button
+                            type="button"
+                            disabled={item.quantity >= MAX_WEIGHT_UNITS}
+                            onClick={() => addToCart(item.id)}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      <strong>
+                        ₹{item.lineTotal.toFixed(2)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="basket-total">
+                  <span>Subtotal</span>
+                  <strong>₹{total.toFixed(2)}</strong>
+                </div>
+
+                <div className="basket-shipping-row">
+                  <span>Delivery charge</span>
+                  <strong>
+                    {shippingCharge === 0 ? "FREE" : `₹${shippingCharge.toFixed(2)}`}
+                  </strong>
+                </div>
+
+                {total > 0 && total < 99 && (
+                  <p className="free-delivery-hint">
+                    Add ₹{(99 - total).toFixed(2)} more to get free delivery!
+                  </p>
+                )}
+
+                {total >= 99 && (
+                  <p className="free-delivery-success">
+                    Great! Your order qualifies for free delivery.
+                  </p>
+                )}
+
+                <div className="basket-total basket-grand-total">
+                  <span>Total</span>
+                  <strong>₹{grandTotal.toFixed(2)}</strong>
+                </div>
+
+                <div className="checkout-address">
+                  <h3>Delivery address</h3>
+
+                  {!user ? (
+                    <p>Please log in to select your delivery address.</p>
+                  ) : addressLoading ? (
+                    <p>Loading your saved addresses...</p>
+                  ) : addresses.length === 0 ? (
+                    <>
+                      <p>
+                        You don't have a saved delivery address yet.
+                      </p>
+
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          setCartOpen(false);
+                          setAccountOpen(true);
+                          setAddressMessage(
+                            "Please add a delivery address before ordering."
+                          );
+                        }}
+                      >
+                        + Add delivery address
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <label htmlFor="checkout-address-select">
+                        Choose your saved address:
+                      </label>
+
+                      <select
+                        id="checkout-address-select"
+                        className="checkout-address-select"
+                        value={selectedAddressId}
+                        onChange={(event) =>
+                          setSelectedAddressId(event.target.value)
+                        }
+                      >
+                        <option value="">
+                          Select a delivery address
+                        </option>
+
+                        {addresses.map((address) => (
+                          <option
+                            key={address.id}
+                            value={String(address.id)}
+                          >
+                            {address.full_name} - {address.city}
+                          </option>
+                        ))}
+                      </select>
+
+                      {addresses.find(
+                        (address) =>
+                          String(address.id) ===
+                          String(selectedAddressId)
+                      ) && (
+                        <div className="selected-address-details">
+                          {(() => {
+                            const address = addresses.find(
+                              (item) =>
+                                String(item.id) ===
+                                String(selectedAddressId)
+                            );
+
+                            return (
+                              <>
+                                <strong>{address.full_name}</strong>
+                                <span>{address.phone}</span>
+                                <span>{address.address_line}</span>
+                                <span>
+                                  {address.city}, {address.state} -{" "}
+                                  {address.pincode}
+                                </span>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          setCartOpen(false);
+                          setAccountOpen(true);
+                        }}
+                      >
+                        + Manage or add addresses
+                      </button>
+                    </>
+                  )}
+
+                  {addressMessage && (
+                    <p className="form-message">{addressMessage}</p>
+                  )}
+                </div>
+
+                <div className="checkout-payment checkout-payment-options">
+                  <span className="checkout-payment-heading">Payment method</span>
+                  <div className="payment-option">
+                    <span>Cash on Delivery (COD)</span>
+                  </div>
+                </div>
+
+                <button
+                  className="primary-button checkout-button"
+                  onClick={placeOrderOnWhatsApp}
+                  disabled={addressLoading || orderLoading}
+                >
+                  {orderLoading
+                    ? "Saving your order..."
+                    : "Place Order on WhatsApp →"}
+                </button>
+
+                <p className="checkout-note">
+                  Your order will first be saved in Farmcust.
+                  WhatsApp will then open with your order details.
+                  Please press Send in WhatsApp to submit your order.
+                  Payment method: Cash on Delivery (COD).
+                </p>
+              </>
+            )}
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
