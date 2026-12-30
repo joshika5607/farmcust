@@ -89,8 +89,11 @@ const categoryTiles = [
   },
 ];
 
+// Farmcust delivery PIN codes.
 const deliveryAreas = {
   "524101": "Gudur",
+  "524406": "Chennur / Nellatur",
+  "524405": "Manubolu",
 };
 
 const categories = ["All", "Fruits", "Vegetables", "Dry Fruits"];
@@ -210,11 +213,16 @@ function App() {
   const [password, setPassword] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+  const [showAuthPassword, setShowAuthPassword] = useState(false);
+
   const [recoveryMode, setRecoveryMode] = useState(false);
-const [newPassword, setNewPassword] = useState("");
-const [confirmPassword, setConfirmPassword] = useState("");
-const [recoveryMessage, setRecoveryMessage] = useState("");
-const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [recoveryMessage, setRecoveryMessage] = useState("");
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [addresses, setAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
@@ -275,36 +283,37 @@ const [recoveryLoading, setRecoveryLoading] = useState(false);
     loadProducts();
   }, [productRefresh]);
 
-  // Check login status.
   // Check login status and detect password recovery links.
-useEffect(() => {
-  let mounted = true;
+  useEffect(() => {
+    let mounted = true;
 
-  supabase.auth.getSession().then(({ data }) => {
-    if (mounted) {
-      setUser(data.session?.user ?? null);
-    }
-  });
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted) {
+        setUser(data.session?.user ?? null);
+      }
+    });
 
-  const {
-    data: { subscription },
-  } = supabase.auth.onAuthStateChange((event, session) => {
-    setUser(session?.user ?? null);
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user ?? null);
 
-    if (event === "PASSWORD_RECOVERY") {
-      setRecoveryMode(true);
-      setRecoveryMessage("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setAuthOpen(false);
-    }
-  });
+      if (event === "PASSWORD_RECOVERY") {
+        setRecoveryMode(true);
+        setRecoveryMessage("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setShowNewPassword(false);
+        setShowConfirmPassword(false);
+        setAuthOpen(false);
+      }
+    });
 
-  return () => {
-    mounted = false;
-    subscription.unsubscribe();
-  };
-}, []);
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   // Load saved addresses.
   async function loadAddresses() {
@@ -571,7 +580,7 @@ useEffect(() => {
     } else {
       setDeliveryPlace("India");
       setPincodeMessage(
-        "Delivery availability for this PIN code is not confirmed yet."
+        "Sorry! Delivery is currently available only in our listed service areas."
       );
     }
   }
@@ -585,31 +594,37 @@ useEffect(() => {
     try {
       if (authMode === "signup") {
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: email.trim().toLowerCase(),
           password,
           options: {
-            data: { full_name: fullName },
+            data: {
+              full_name: fullName.trim(),
+            },
           },
         });
 
         if (error) throw error;
 
-        setAuthMessage(
-          data.session
-            ? "Your Farmcust account has been created."
-            : "Account created. Please check your email to confirm your account."
-        );
+        if (data.session) {
+          setPassword("");
+          setAuthOpen(false);
+          showCartMessage("Welcome to Farmcust! Your account is ready.");
+        } else {
+          setAuthMessage(
+            "Account created, but automatic login was not completed. Please check your Supabase email confirmation settings."
+          );
+        }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
-          email,
+          email: email.trim().toLowerCase(),
           password,
         });
 
         if (error) throw error;
 
-        setAuthMessage("Login successful!");
         setPassword("");
         setAuthOpen(false);
+        showCartMessage("Welcome back to Farmcust!");
       }
     } catch (error) {
       setAuthMessage(error.message);
@@ -674,6 +689,7 @@ useEffect(() => {
       setRecoveryMessage(
         "Password updated successfully! You can now log in."
       );
+
       setNewPassword("");
       setConfirmPassword("");
 
@@ -774,6 +790,16 @@ useEffect(() => {
       return;
     }
 
+    // Check that the saved address is in the delivery area.
+    const orderPincode = String(selectedAddress.pincode || "").trim();
+
+    if (!deliveryAreas[orderPincode]) {
+      setAddressMessage(
+        "Sorry! Farmcust currently delivers only to Gudur, Chennur, Nellatur and Manubolu."
+      );
+      return;
+    }
+
     const orderItems = cartItems.map((item) => ({
       product_id: Number(item.id),
       product_name: item.name,
@@ -806,6 +832,7 @@ useEffect(() => {
       (sum, item) => sum + item.line_total,
       0
     );
+
     const deliveryCharge = orderSubtotal >= 99 ? 0 : 27;
     const orderTotal = orderSubtotal + deliveryCharge;
 
@@ -901,9 +928,10 @@ Payment Method: Cash on Delivery (COD)
 
 Thank you for choosing Farmcust!`;
 
-    const whatsappUrl =
-  "https://wa.me/916302995453?text=" +
-  encodeURIComponent(message);
+      const whatsappUrl =
+        "https://wa.me/916302995453?text=" +
+        encodeURIComponent(message);
+
       whatsappWindow.location.href = whatsappUrl;
 
       setAddressMessage("");
@@ -1180,11 +1208,11 @@ Thank you for choosing Farmcust!`;
                   <article className="product-card" key={product.id}>
                     <div className="product-image-wrap">
                       <img
-  src={product.image}
-  alt={product.name}
-  loading="lazy"
-  decoding="async"
-/>
+                        src={product.image}
+                        alt={product.name}
+                        loading="lazy"
+                        decoding="async"
+                      />
                       <span className="fresh-tag">FRESH PICK</span>
                     </div>
 
@@ -1441,58 +1469,90 @@ Thank you for choosing Farmcust!`;
         </div>
       )}
 
-      {/* Login and signup popup */}
       {/* Password recovery screen */}
-{recoveryMode && (
-  <div className="modal-backdrop">
-    <section className="modal-card">
-      <span className="eyebrow">FARMCUST ACCOUNT</span>
+      {recoveryMode && (
+        <div className="modal-backdrop">
+          <section className="modal-card">
+            <span className="eyebrow">FARMCUST ACCOUNT</span>
 
-      <h2>Set a new password</h2>
+            <h2>Set a new password</h2>
 
-      <p className="modal-intro">
-        Enter your new password below.
-      </p>
+            <p className="modal-intro">
+              Enter your new password below.
+            </p>
 
-      <form
-        onSubmit={handlePasswordReset}
-        className="modal-form"
-      >
-        <input
-          type="password"
-          placeholder="New password (minimum 6 characters)"
-          value={newPassword}
-          onChange={(event) => setNewPassword(event.target.value)}
-          minLength={6}
-          required
-        />
+            <form
+              onSubmit={handlePasswordReset}
+              className="modal-form"
+            >
+              <div className="password-field">
+                <input
+                  type={showNewPassword ? "text" : "password"}
+                  placeholder="New password (minimum 6 characters)"
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  minLength={6}
+                  required
+                />
 
-        <input
-          type="password"
-          placeholder="Confirm new password"
-          value={confirmPassword}
-          onChange={(event) =>
-            setConfirmPassword(event.target.value)
-          }
-          minLength={6}
-          required
-        />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() =>
+                    setShowNewPassword((previous) => !previous)
+                  }
+                  aria-label={
+                    showNewPassword ? "Hide password" : "Show password"
+                  }
+                >
+                  {showNewPassword ? "🙈" : "👁️"}
+                </button>
+              </div>
 
-        <button
-          type="submit"
-          className="primary-button form-submit"
-          disabled={recoveryLoading}
-        >
-          {recoveryLoading ? "Updating..." : "Update Password"}
-        </button>
-      </form>
+              <div className="password-field">
+                <input
+                  type={showConfirmPassword ? "text" : "password"}
+                  placeholder="Confirm new password"
+                  value={confirmPassword}
+                  onChange={(event) =>
+                    setConfirmPassword(event.target.value)
+                  }
+                  required
+                />
 
-      {recoveryMessage && (
-        <p className="form-message">{recoveryMessage}</p>
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() =>
+                    setShowConfirmPassword((previous) => !previous)
+                  }
+                  aria-label={
+                    showConfirmPassword
+                      ? "Hide password"
+                      : "Show password"
+                  }
+                >
+                  {showConfirmPassword ? "🙈" : "👁️"}
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                className="primary-button form-submit"
+                disabled={recoveryLoading}
+              >
+                {recoveryLoading ? "Updating..." : "Update Password"}
+              </button>
+            </form>
+
+            {recoveryMessage && (
+              <p className="form-message">{recoveryMessage}</p>
+            )}
+          </section>
+        </div>
       )}
-    </section>
-  </div>
-)}
+
+      {/* Login and signup popup */}
       {authOpen && (
         <div
           className="modal-backdrop"
@@ -1526,7 +1586,7 @@ Thank you for choosing Farmcust!`;
                 <input
                   placeholder="Full name"
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(event) => setFullName(event.target.value)}
                   required
                 />
               )}
@@ -1535,18 +1595,33 @@ Thank you for choosing Farmcust!`;
                 type="email"
                 placeholder="Email address"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(event) => setEmail(event.target.value)}
                 required
               />
 
-              <input
-                type="password"
-                placeholder="Password (minimum 6 characters)"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                minLength={6}
-                required
-              />
+              <div className="password-field">
+                <input
+                  type={showAuthPassword ? "text" : "password"}
+                  placeholder="Password (minimum 6 characters)"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  minLength={6}
+                  required
+                />
+
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() =>
+                    setShowAuthPassword((previous) => !previous)
+                  }
+                  aria-label={
+                    showAuthPassword ? "Hide password" : "Show password"
+                  }
+                >
+                  {showAuthPassword ? "🙈" : "👁️"}
+                </button>
+              </div>
 
               {authMode === "login" && (
                 <button
@@ -1598,6 +1673,8 @@ Thank you for choosing Farmcust!`;
                     authMode === "login" ? "signup" : "login"
                   );
                   setAuthMessage("");
+                  setPassword("");
+                  setShowAuthPassword(false);
                 }}
               >
                 {authMode === "login"
@@ -1754,10 +1831,10 @@ Thank you for choosing Farmcust!`;
               <input
                 placeholder="Full name"
                 value={addressForm.full_name}
-                onChange={(e) =>
+                onChange={(event) =>
                   setAddressForm({
                     ...addressForm,
-                    full_name: e.target.value,
+                    full_name: event.target.value,
                   })
                 }
                 required
@@ -1766,10 +1843,10 @@ Thank you for choosing Farmcust!`;
               <input
                 placeholder="Phone number"
                 value={addressForm.phone}
-                onChange={(e) =>
+                onChange={(event) =>
                   setAddressForm({
                     ...addressForm,
-                    phone: e.target.value,
+                    phone: event.target.value,
                   })
                 }
                 required
@@ -1778,10 +1855,10 @@ Thank you for choosing Farmcust!`;
               <input
                 placeholder="House / street address"
                 value={addressForm.address_line}
-                onChange={(e) =>
+                onChange={(event) =>
                   setAddressForm({
                     ...addressForm,
-                    address_line: e.target.value,
+                    address_line: event.target.value,
                   })
                 }
                 required
@@ -1791,10 +1868,10 @@ Thank you for choosing Farmcust!`;
                 <input
                   placeholder="City"
                   value={addressForm.city}
-                  onChange={(e) =>
+                  onChange={(event) =>
                     setAddressForm({
                       ...addressForm,
-                      city: e.target.value,
+                      city: event.target.value,
                     })
                   }
                   required
@@ -1803,10 +1880,10 @@ Thank you for choosing Farmcust!`;
                 <input
                   placeholder="State"
                   value={addressForm.state}
-                  onChange={(e) =>
+                  onChange={(event) =>
                     setAddressForm({
                       ...addressForm,
-                      state: e.target.value,
+                      state: event.target.value,
                     })
                   }
                   required
@@ -1816,12 +1893,14 @@ Thank you for choosing Farmcust!`;
               <input
                 placeholder="PIN code"
                 value={addressForm.pincode}
-                onChange={(e) =>
+                onChange={(event) =>
                   setAddressForm({
                     ...addressForm,
-                    pincode: e.target.value,
+                    pincode: event.target.value.replace(/\D/g, "").slice(0, 6),
                   })
                 }
+                inputMode="numeric"
+                maxLength={6}
                 required
               />
 
@@ -1921,7 +2000,9 @@ Thank you for choosing Farmcust!`;
                 <div className="basket-shipping-row">
                   <span>Delivery charge</span>
                   <strong>
-                    {shippingCharge === 0 ? "FREE" : `₹${shippingCharge.toFixed(2)}`}
+                    {shippingCharge === 0
+                      ? "FREE"
+                      : `₹${shippingCharge.toFixed(2)}`}
                   </strong>
                 </div>
 
@@ -2044,7 +2125,9 @@ Thank you for choosing Farmcust!`;
                 </div>
 
                 <div className="checkout-payment checkout-payment-options">
-                  <span className="checkout-payment-heading">Payment method</span>
+                  <span className="checkout-payment-heading">
+                    Payment method
+                  </span>
                   <div className="payment-option">
                     <span>Cash on Delivery (COD)</span>
                   </div>
