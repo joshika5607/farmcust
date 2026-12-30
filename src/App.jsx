@@ -210,6 +210,11 @@ function App() {
   const [password, setPassword] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+const [newPassword, setNewPassword] = useState("");
+const [confirmPassword, setConfirmPassword] = useState("");
+const [recoveryMessage, setRecoveryMessage] = useState("");
+const [recoveryLoading, setRecoveryLoading] = useState(false);
 
   const [addresses, setAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
@@ -271,19 +276,35 @@ function App() {
   }, [productRefresh]);
 
   // Check login status.
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+  // Check login status and detect password recovery links.
+useEffect(() => {
+  let mounted = true;
+
+  supabase.auth.getSession().then(({ data }) => {
+    if (mounted) {
       setUser(data.session?.user ?? null);
-    });
+    }
+  });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-    });
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange((event, session) => {
+    setUser(session?.user ?? null);
 
-    return () => subscription.unsubscribe();
-  }, []);
+    if (event === "PASSWORD_RECOVERY") {
+      setRecoveryMode(true);
+      setRecoveryMessage("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setAuthOpen(false);
+    }
+  });
+
+  return () => {
+    mounted = false;
+    subscription.unsubscribe();
+  };
+}, []);
 
   // Load saved addresses.
   async function loadAddresses() {
@@ -598,7 +619,47 @@ function App() {
       setAuthLoading(false);
     }
   }
+// Update password after opening a recovery link.
+async function handlePasswordReset(event) {
+  event.preventDefault();
 
+  setRecoveryMessage("");
+
+  if (newPassword.length < 6) {
+    setRecoveryMessage("Password must contain at least 6 characters.");
+    return;
+  }
+
+  if (newPassword !== confirmPassword) {
+    setRecoveryMessage("Passwords do not match.");
+    return;
+  }
+
+  setRecoveryLoading(true);
+
+  try {
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+
+    if (error) throw error;
+
+    setRecoveryMessage("Password updated successfully! You can now log in.");
+    setNewPassword("");
+    setConfirmPassword("");
+
+    setTimeout(() => {
+      setRecoveryMode(false);
+      setAuthMode("login");
+      setAuthMessage("Your password has been changed. Please log in.");
+      setAuthOpen(true);
+    }, 1500);
+  } catch (error) {
+    setRecoveryMessage(error.message);
+  } finally {
+    setRecoveryLoading(false);
+  }
+}
   // Logout.
   async function handleLogout() {
     const { error } = await supabase.auth.signOut();
@@ -1352,6 +1413,57 @@ Thank you for choosing Farmcust!`;
       )}
 
       {/* Login and signup popup */}
+      {/* Password recovery screen */}
+{recoveryMode && (
+  <div className="modal-backdrop">
+    <section className="modal-card">
+      <span className="eyebrow">FARMCUST ACCOUNT</span>
+
+      <h2>Set a new password</h2>
+
+      <p className="modal-intro">
+        Enter your new password below.
+      </p>
+
+      <form
+        onSubmit={handlePasswordReset}
+        className="modal-form"
+      >
+        <input
+          type="password"
+          placeholder="New password (minimum 6 characters)"
+          value={newPassword}
+          onChange={(event) => setNewPassword(event.target.value)}
+          minLength={6}
+          required
+        />
+
+        <input
+          type="password"
+          placeholder="Confirm new password"
+          value={confirmPassword}
+          onChange={(event) =>
+            setConfirmPassword(event.target.value)
+          }
+          minLength={6}
+          required
+        />
+
+        <button
+          type="submit"
+          className="primary-button form-submit"
+          disabled={recoveryLoading}
+        >
+          {recoveryLoading ? "Updating..." : "Update Password"}
+        </button>
+      </form>
+
+      {recoveryMessage && (
+        <p className="form-message">{recoveryMessage}</p>
+      )}
+    </section>
+  </div>
+)}
       {authOpen && (
         <div
           className="modal-backdrop"
