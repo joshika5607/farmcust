@@ -1532,7 +1532,7 @@ Thank you for choosing Farmcust!`;
                       : "Show password"
                   }
                 >
-                  {showConfirmPassword ? "🙈" : "👁️"}
+                  {showConfirmPassword ? "◎" : "◉"}
                 </button>
               </div>
 
