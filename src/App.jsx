@@ -588,9 +588,7 @@ useEffect(() => {
           email,
           password,
           options: {
-            data: {
-              full_name: fullName,
-            },
+            data: { full_name: fullName },
           },
         });
 
@@ -619,47 +617,79 @@ useEffect(() => {
       setAuthLoading(false);
     }
   }
-// Update password after opening a recovery link.
-async function handlePasswordReset(event) {
-  event.preventDefault();
 
-  setRecoveryMessage("");
+  // Send password recovery email.
+  async function handleForgotPassword() {
+    setAuthMessage("");
 
-  if (newPassword.length < 6) {
-    setRecoveryMessage("Password must contain at least 6 characters.");
-    return;
+    if (!email.trim()) {
+      setAuthMessage("Please enter your registered email address first.");
+      return;
+    }
+
+    setAuthLoading(true);
+
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim(),
+        { redirectTo: window.location.origin }
+      );
+
+      if (error) throw error;
+
+      setAuthMessage(
+        "Password reset link sent! Please check your email inbox and spam folder."
+      );
+    } catch (error) {
+      setAuthMessage(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
   }
 
-  if (newPassword !== confirmPassword) {
-    setRecoveryMessage("Passwords do not match.");
-    return;
+  // Update password after opening a recovery link.
+  async function handlePasswordReset(event) {
+    event.preventDefault();
+    setRecoveryMessage("");
+
+    if (newPassword.length < 6) {
+      setRecoveryMessage("Password must contain at least 6 characters.");
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setRecoveryMessage("Passwords do not match.");
+      return;
+    }
+
+    setRecoveryLoading(true);
+
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+
+      if (error) throw error;
+
+      setRecoveryMessage(
+        "Password updated successfully! You can now log in."
+      );
+      setNewPassword("");
+      setConfirmPassword("");
+
+      window.setTimeout(() => {
+        setRecoveryMode(false);
+        setAuthMode("login");
+        setAuthMessage("Your password has been changed. Please log in.");
+        setAuthOpen(true);
+      }, 1500);
+    } catch (error) {
+      setRecoveryMessage(error.message);
+    } finally {
+      setRecoveryLoading(false);
+    }
   }
 
-  setRecoveryLoading(true);
-
-  try {
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword,
-    });
-
-    if (error) throw error;
-
-    setRecoveryMessage("Password updated successfully! You can now log in.");
-    setNewPassword("");
-    setConfirmPassword("");
-
-    setTimeout(() => {
-      setRecoveryMode(false);
-      setAuthMode("login");
-      setAuthMessage("Your password has been changed. Please log in.");
-      setAuthOpen(true);
-    }, 1500);
-  } catch (error) {
-    setRecoveryMessage(error.message);
-  } finally {
-    setRecoveryLoading(false);
-  }
-}
   // Logout.
   async function handleLogout() {
     const { error } = await supabase.auth.signOut();
@@ -1518,6 +1548,29 @@ Thank you for choosing Farmcust!`;
                 minLength={6}
                 required
               />
+
+              {authMode === "login" && (
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  disabled={authLoading}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    padding: "8px 0",
+                    marginTop: "2px",
+                    background: "transparent",
+                    border: "none",
+                    color: "#238636",
+                    fontSize: "14px",
+                    fontWeight: "600",
+                    textAlign: "right",
+                    cursor: "pointer",
+                  }}
+                >
+                  Forgot Password?
+                </button>
+              )}
 
               <button
                 className="primary-button form-submit"
