@@ -1505,7 +1505,7 @@ Thank you for choosing Farmcust!`;
                     showNewPassword ? "Hide password" : "Show password"
                   }
                 >
-                  {showNewPassword ? "🙈" : "👁️"}
+                 {showNewPassword ? "◎" : "◉"}
                 </button>
               </div>
 
@@ -1619,7 +1619,7 @@ Thank you for choosing Farmcust!`;
                     showAuthPassword ? "Hide password" : "Show password"
                   }
                 >
-                  {showAuthPassword ? "🙈" : "👁️"}
+                  {showAuthPassword ? "◎" : "◉"}
                 </button>
               </div>
 
