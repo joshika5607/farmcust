@@ -3342,3 +3342,50 @@ a {
     height: 125px;
   }
 }
+
+/* =========================================
+   FARMCUST — MOBILE HERO IMAGE VISIBILITY
+========================================= */
+
+@media (max-width: 600px) {
+
+  .hero {
+    position: relative;
+    isolation: isolate;
+    background: #f7f5ef;
+  }
+
+  .hero .hero-photo,
+  .hero-photo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    object-fit: cover;
+    object-position: center;
+    opacity: 0.85;
+    z-index: 0;
+  }
+
+  .hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: rgba(247, 245, 239, 0.35);
+  }
+
+  .hero .hero-inner,
+  .hero-inner.page-width {
+    position: relative;
+    z-index: 2;
+  }
+
+  .hero .hero-copy,
+  .hero-copy {
+    position: relative;
+    z-index: 3;
+  }
+}
