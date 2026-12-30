@@ -901,10 +901,9 @@ Payment Method: Cash on Delivery (COD)
 
 Thank you for choosing Farmcust!`;
 
-      const whatsappUrl =
-        "https://wa.me/919550201119?text=" +
-        encodeURIComponent(message);
-
+    const whatsappUrl =
+  "https://wa.me/916302995453?text=" +
+  encodeURIComponent(message);
       whatsappWindow.location.href = whatsappUrl;
 
       setAddressMessage("");
