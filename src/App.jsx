@@ -1156,7 +1156,12 @@ Thank you for choosing Farmcust!`;
                   ?.scrollIntoView({ behavior: "smooth" });
               }}
             >
-              <img src={tile.image} alt="" />
+              <img
+  src={tile.image}
+  alt={tile.name}
+  loading="lazy"
+  decoding="async"
+/>
               <span className="tile-shade" />
               <span className="tile-copy">
                 <strong>{tile.name}</strong>
@@ -1956,7 +1961,12 @@ Thank you for choosing Farmcust!`;
                 <div className="basket-items">
                   {cartItems.map((item) => (
                     <div className="basket-item" key={item.id}>
-                      <img src={item.image} alt={item.name} />
+                      <img
+  src={item.image}
+  alt={item.name}
+  loading="lazy"
+  decoding="async"
+/>
 
                       <div className="basket-item-info">
                         <strong>{item.name}</strong>
