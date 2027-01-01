@@ -72,6 +72,27 @@ function formatProductQuantity(product, quantity, appleSize = "Small") {
   return formatWeight(quantity);
 }
 
+// Return the selling price for one selected unit of a product.
+function getProductUnitPrice(product, appleSize = "Small") {
+  const unitType = getProductUnitType(product);
+
+  if (unitType === "box") return 150;
+  if (unitType === "piece") return 5;
+
+  if (unitType === "apple-size") {
+    const applePrices = {
+      Small: 160,
+      Medium: 200,
+      Large: 260,
+    };
+
+    return applePrices[appleSize] ?? applePrices.Small;
+  }
+
+  // Keep the existing 250 gm price calculation for other products.
+  return Number(product.price) / 4;
+}
+
 function getProductImage(product) {
   const name = (product.name || "").toLowerCase();
 
@@ -516,9 +537,7 @@ function App() {
       const appleSize = selectedAppleSizes[product.id] || "Small";
       const weightGrams = unitType === "weight" ? quantity * 250 : null;
 
-      // Keep the existing price calculation for now.
-      // Box, piece and apple-size prices can be updated separately later.
-      const unitPrice = Number(product.price) / 4;
+      const unitPrice = getProductUnitPrice(product, appleSize);
       const lineTotal = unitPrice * quantity;
 
       return {
@@ -1254,7 +1273,7 @@ Thank you for choosing Farmcust!`;
                 const appleSize = selectedAppleSizes[product.id] || "Small";
                 const displayedUnits = currentUnits || selectedUnits;
                 const displayedPrice =
-                  (Number(product.price) / 4) * displayedUnits;
+                  getProductUnitPrice(product, appleSize) * displayedUnits;
 
                 return (
                   <article className="product-card" key={product.id}>
