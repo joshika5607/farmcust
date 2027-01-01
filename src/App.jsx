@@ -28,7 +28,21 @@ const imageByName = {
 const fallbackImage =
   "https://images.unsplash.com/photo-1542838132-92c53300491e?w=900";
 
-const MAX_WEIGHT_UNITS = 20;
+const MAX_PRODUCT_UNITS = 20;
+
+// Identify the way each product should be sold.
+function getProductUnitType(product) {
+  const name = (product.name || "").toLowerCase();
+
+  if (name.includes("avocado") || name.includes("kiwi") || name.includes("strawberr")) {
+    return "box";
+  }
+
+  if (name.includes("banana")) return "piece";
+  if (name.includes("apple")) return "apple-size";
+
+  return "weight";
+}
 
 function formatWeight(units) {
   const grams = units * 250;
@@ -38,6 +52,24 @@ function formatWeight(units) {
   }
 
   return `${grams} gm`;
+}
+
+function formatProductQuantity(product, quantity, appleSize = "Small") {
+  const unitType = getProductUnitType(product);
+
+  if (unitType === "box") {
+    return `${quantity} ${quantity === 1 ? "Box" : "Boxes"}`;
+  }
+
+  if (unitType === "piece") {
+    return `${quantity} ${quantity === 1 ? "Piece" : "Pieces"}`;
+  }
+
+  if (unitType === "apple-size") {
+    return `${quantity} ${appleSize} ${quantity === 1 ? "Apple" : "Apples"}`;
+  }
+
+  return formatWeight(quantity);
 }
 
 function getProductImage(product) {
@@ -192,7 +224,9 @@ function App() {
 
   // Cart stores the number of 250 gm portions for each product.
   const [cart, setCart] = useState({});
+  // This selection stores either weight portions or box/piece quantities.
   const [selectedWeights, setSelectedWeights] = useState({});
+  const [selectedAppleSizes, setSelectedAppleSizes] = useState({});
   const [cartOpen, setCartOpen] = useState(false);
   const [cartMessage, setCartMessage] = useState("");
 
@@ -473,21 +507,28 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  // Convert the cart into weight-based cart items.
+  // Convert the basket into items with the correct unit label.
   const cartItems = products
     .filter((product) => cart[product.id])
     .map((product) => {
       const quantity = cart[product.id];
-      const weightGrams = quantity * 250;
-      const pricePer250g = Number(product.price) / 4;
-      const lineTotal = pricePer250g * quantity;
+      const unitType = getProductUnitType(product);
+      const appleSize = selectedAppleSizes[product.id] || "Small";
+      const weightGrams = unitType === "weight" ? quantity * 250 : null;
+
+      // Keep the existing price calculation for now.
+      // Box, piece and apple-size prices can be updated separately later.
+      const unitPrice = Number(product.price) / 4;
+      const lineTotal = unitPrice * quantity;
 
       return {
         ...product,
         quantity,
+        unitType,
+        appleSize,
         weightGrams,
-        weightLabel: formatWeight(quantity),
-        pricePer250g,
+        weightLabel: formatProductQuantity(product, quantity, appleSize),
+        unitPrice,
         lineTotal,
       };
     });
@@ -516,7 +557,7 @@ function App() {
     }, 5000);
   }
 
-  // Add 250 gm portions to the cart.
+  // Add the selected weight, box, piece or apple size to the basket.
   function addToCart(id) {
     const product = products.find((item) => item.id === id);
 
@@ -524,8 +565,8 @@ function App() {
 
     const currentUnits = cart[id] || 0;
 
-    if (currentUnits >= MAX_WEIGHT_UNITS) {
-      showCartMessage("Maximum order limit is 5 kg per product.");
+    if (currentUnits >= MAX_PRODUCT_UNITS) {
+      showCartMessage("Maximum order limit is 20 units per product.");
       return;
     }
 
@@ -534,19 +575,19 @@ function App() {
 
       setCart((previous) => ({
         ...previous,
-        [id]: Math.min(initialUnits, MAX_WEIGHT_UNITS),
+        [id]: Math.min(initialUnits, MAX_PRODUCT_UNITS),
       }));
     } else {
       setCart((previous) => ({
         ...previous,
-        [id]: Math.min(previous[id] + 1, MAX_WEIGHT_UNITS),
+        [id]: Math.min(previous[id] + 1, MAX_PRODUCT_UNITS),
       }));
     }
 
     showCartMessage(`${product.name} added to your basket`);
   }
 
-  // Remove 250 gm portions from the cart.
+  // Remove one selected unit from the basket.
   function removeFromCart(id) {
     setCart((previous) => {
       const updated = { ...previous };
@@ -804,9 +845,13 @@ function App() {
       product_id: Number(item.id),
       product_name: item.name,
       quantity: Number(item.quantity),
+      // Keep these existing JSON keys for compatibility with old orders/admin views.
+      // For box/piece/apple items, weight_grams is null and weight_label contains the unit.
       weight_grams: item.weightGrams,
       weight_label: item.weightLabel,
-      price: Number(item.pricePer250g),
+      unit_type: item.unitType,
+      apple_size: item.unitType === "apple-size" ? item.appleSize : null,
+      price: Number(item.unitPrice),
       line_total: Number(item.lineTotal),
     }));
 
@@ -817,7 +862,7 @@ function App() {
         item.price < 0 ||
         !Number.isInteger(item.quantity) ||
         item.quantity < 1 ||
-        item.quantity > MAX_WEIGHT_UNITS ||
+        item.quantity > MAX_PRODUCT_UNITS ||
         !Number.isFinite(item.line_total)
     );
 
@@ -880,7 +925,7 @@ function App() {
       if (orderError) throw orderError;
 
       // Keep the existing order_items table columns.
-      // quantity is stored as 250 gm portions.
+      // The order JSON above stores the readable unit and apple size.
       const rows = orderItems.map((item) => ({
         order_id: savedOrder.id,
         product_id: item.product_id,
@@ -1205,6 +1250,8 @@ Thank you for choosing Farmcust!`;
               {filteredProducts.map((product) => {
                 const selectedUnits = selectedWeights[product.id] || 1;
                 const currentUnits = cart[product.id] || 0;
+                const unitType = getProductUnitType(product);
+                const appleSize = selectedAppleSizes[product.id] || "Small";
                 const displayedUnits = currentUnits || selectedUnits;
                 const displayedPrice =
                   (Number(product.price) / 4) * displayedUnits;
@@ -1227,25 +1274,69 @@ Thank you for choosing Farmcust!`;
                       </div>
 
                       <div className="product-weight-area">
-                        <label htmlFor={`weight-${product.id}`}>
-                          Choose weight
-                        </label>
-
-                        <select
-                          id={`weight-${product.id}`}
-                          value={selectedUnits}
-                          disabled={currentUnits > 0}
-                          onChange={(event) =>
-                            setSelectedWeights((previous) => ({
-                              ...previous,
-                              [product.id]: Number(event.target.value),
-                            }))
-                          }
-                        >
-                          <option value={1}>250 gm</option>
-                          <option value={2}>500 gm</option>
-                          <option value={4}>1 kg</option>
-                        </select>
+                        {unitType === "apple-size" ? (
+                          <>
+                            <label htmlFor={`apple-size-${product.id}`}>
+                              Choose apple size
+                            </label>
+                            <select
+                              id={`apple-size-${product.id}`}
+                              value={appleSize}
+                              disabled={currentUnits > 0}
+                              onChange={(event) =>
+                                setSelectedAppleSizes((previous) => ({
+                                  ...previous,
+                                  [product.id]: event.target.value,
+                                }))
+                              }
+                            >
+                              <option value="Small">Small</option>
+                              <option value="Medium">Medium</option>
+                              <option value="Large">Large</option>
+                            </select>
+                          </>
+                        ) : (
+                          <>
+                            <label htmlFor={`weight-${product.id}`}>
+                              {unitType === "box"
+                                ? "Choose boxes"
+                                : unitType === "piece"
+                                  ? "Choose pieces"
+                                  : "Choose weight"}
+                            </label>
+                            <select
+                              id={`weight-${product.id}`}
+                              value={selectedUnits}
+                              disabled={currentUnits > 0}
+                              onChange={(event) =>
+                                setSelectedWeights((previous) => ({
+                                  ...previous,
+                                  [product.id]: Number(event.target.value),
+                                }))
+                              }
+                            >
+                              {unitType === "box" ? (
+                                <>
+                                  <option value={1}>1 Box</option>
+                                  <option value={2}>2 Boxes</option>
+                                  <option value={3}>3 Boxes</option>
+                                </>
+                              ) : unitType === "piece" ? (
+                                <>
+                                  <option value={1}>1 Piece</option>
+                                  <option value={2}>2 Pieces</option>
+                                  <option value={3}>3 Pieces</option>
+                                </>
+                              ) : (
+                                <>
+                                  <option value={1}>250 gm</option>
+                                  <option value={2}>500 gm</option>
+                                  <option value={4}>1 kg</option>
+                                </>
+                              )}
+                            </select>
+                          </>
+                        )}
                       </div>
 
                       <div className="product-buy-row">
@@ -1262,11 +1353,17 @@ Thank you for choosing Farmcust!`;
                               −
                             </button>
 
-                            <span>{formatWeight(currentUnits)}</span>
+                            <span>
+                              {formatProductQuantity(
+                                product,
+                                currentUnits,
+                                appleSize
+                              )}
+                            </span>
 
                             <button
                               type="button"
-                              disabled={currentUnits >= MAX_WEIGHT_UNITS}
+                              disabled={currentUnits >= MAX_PRODUCT_UNITS}
                               onClick={() => addToCart(product.id)}
                             >
                               +
@@ -1987,7 +2084,7 @@ Thank you for choosing Farmcust!`;
 
                           <button
                             type="button"
-                            disabled={item.quantity >= MAX_WEIGHT_UNITS}
+                            disabled={item.quantity >= MAX_PRODUCT_UNITS}
                             onClick={() => addToCart(item.id)}
                           >
                             +
