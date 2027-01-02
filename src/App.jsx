@@ -32,13 +32,21 @@ const MAX_PRODUCT_UNITS = 20;
 
 // Identify the way each product should be sold.
 function getProductUnitType(product) {
-  const name = (product.name || "").toLowerCase();
+  const name = (product.name || "").toLowerCase().trim();
 
-  // Custard apple must be checked before regular apple.
   if (name.includes("custard apple")) return "weight";
-
-  // Pomegranates are sold by selected size.
   if (name.includes("pomegranate")) return "pomegranate-size";
+
+  // These four leafy vegetables are sold in packs.
+  if (
+    name.includes("spinach") ||
+    name.includes("mint") ||
+    name.includes("coriander") ||
+    name.includes("corindor") ||
+    name.includes("curry leaves")
+  ) {
+    return "pack";
+  }
 
   if (
     name.includes("avocado") ||
@@ -49,9 +57,7 @@ function getProductUnitType(product) {
   }
 
   if (name.includes("banana")) return "piece";
-
   if (name.includes("pineapple")) return "weight";
-
   if (name.includes("apple")) return "apple-size";
 
   return "weight";
@@ -69,6 +75,10 @@ function formatWeight(units) {
 
 function formatProductQuantity(product, quantity, appleSize = "Small") {
   const unitType = getProductUnitType(product);
+
+  if (unitType === "pack") {
+    return `${quantity} ${quantity === 1 ? "Pack" : "Packs"}`;
+  }
 
   if (unitType === "box") {
     return `${quantity} ${quantity === 1 ? "Box" : "Boxes"}`;
@@ -96,6 +106,10 @@ function getProductUnitPrice(product, appleSize = "Small") {
   const unitType = getProductUnitType(product);
   const unitPrices = product.unit_prices || {};
 
+  if (unitType === "pack") {
+    return Number(unitPrices.pack ?? product.price ?? 0);
+  }
+
   if (unitType === "box") {
     return Number(unitPrices.box ?? product.price ?? 150);
   }
@@ -118,7 +132,6 @@ function getProductUnitPrice(product, appleSize = "Small") {
     return Number(sizePrices[appleSize] ?? sizePrices.Small);
   }
 
-  // Weight-based products: product.price is the price per kg.
   return Number(product.price) / 4;
 }
 
@@ -272,7 +285,7 @@ function App() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
 
-  // Cart stores the number of 250 gm portions for weight-based products.
+  // Cart stores the number of selected units for each product.
   const [cart, setCart] = useState({});
   const [selectedWeights, setSelectedWeights] = useState({});
   const [selectedAppleSizes, setSelectedAppleSizes] = useState({});
@@ -312,6 +325,9 @@ function App() {
   const [addressLoading, setAddressLoading] = useState(false);
   const [addressMessage, setAddressMessage] = useState("");
   const [orderLoading, setOrderLoading] = useState(false);
+
+  // Customer feedback entered during checkout.
+  const [specialInstructions, setSpecialInstructions] = useState("");
 
   const [orderHistory, setOrderHistory] = useState([]);
   const [orderHistoryLoading, setOrderHistoryLoading] = useState(false);
@@ -604,7 +620,7 @@ function App() {
     }, 5000);
   }
 
-  // Add the selected weight, box, piece or size to the basket.
+  // Add the selected weight, pack, box, piece or size to the basket.
   function addToCart(id) {
     const product = products.find((item) => item.id === id);
 
@@ -963,6 +979,7 @@ function App() {
           status: "Placed",
           items: orderItems,
           payment_method: "COD",
+          special_instructions: specialInstructions.trim(),
         })
         .select("id")
         .single();
@@ -1014,6 +1031,9 @@ Total Amount: ₹${orderTotal.toFixed(2)}
 
 Payment Method: Cash on Delivery (COD)
 
+SPECIAL INSTRUCTIONS & CUSTOMER FEEDBACK
+${specialInstructions.trim() || "No special instructions provided."}
+
 Thank you for choosing Farmcust!`;
 
       const whatsappUrl =
@@ -1026,6 +1046,7 @@ Thank you for choosing Farmcust!`;
       setCartOpen(false);
       setCart({});
       setSelectedWeights({});
+      setSpecialInstructions("");
 
       showCartMessage(
         `Order #${savedOrder.id} saved! Please press Send in WhatsApp.`
@@ -1189,6 +1210,9 @@ Thank you for choosing Farmcust!`;
             className="hero-photo"
             src="/farmcust-hero-fruit.jpg"
             alt="Fresh seasonal fruits"
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
           />
 
           <div className="hero-inner page-width">
@@ -1307,6 +1331,9 @@ Thank you for choosing Farmcust!`;
                         alt={product.name}
                         loading="lazy"
                         decoding="async"
+                        fetchPriority="low"
+                        width="480"
+                        height="360"
                       />
                       <span className="fresh-tag">FRESH PICK</span>
                     </div>
@@ -1345,11 +1372,13 @@ Thank you for choosing Farmcust!`;
                         ) : (
                           <>
                             <label htmlFor={`weight-${product.id}`}>
-                              {unitType === "box"
-                                ? "Choose boxes"
-                                : unitType === "piece"
-                                  ? "Choose pieces"
-                                  : "Choose weight"}
+                              {unitType === "pack"
+                                ? "Choose packs"
+                                : unitType === "box"
+                                  ? "Choose boxes"
+                                  : unitType === "piece"
+                                    ? "Choose pieces"
+                                    : "Choose weight"}
                             </label>
 
                             <select
@@ -1363,7 +1392,13 @@ Thank you for choosing Farmcust!`;
                                 }))
                               }
                             >
-                              {unitType === "box" ? (
+                              {unitType === "pack" ? (
+                                <>
+                                  <option value={1}>1 Pack</option>
+                                  <option value={2}>2 Packs</option>
+                                  <option value={3}>3 Packs</option>
+                                </>
+                              ) : unitType === "box" ? (
                                 <>
                                   <option value={1}>1 Box</option>
                                   <option value={2}>2 Boxes</option>
@@ -1505,7 +1540,7 @@ Thank you for choosing Farmcust!`;
         </div>
       )}
 
-      {/* Track Order popup - retained in the header */}
+      {/* Track Order popup */}
       {trackingOpen && (
         <div
           className="modal-backdrop"
@@ -1876,7 +1911,9 @@ Thank you for choosing Farmcust!`;
                             item.weight_label ||
                             (item.weight_grams
                               ? formatWeight(item.weight_grams / 250)
-                              : formatWeight(item.quantity));
+                              : item.unit_type === "pack"
+                                ? `${item.quantity} ${item.quantity === 1 ? "Pack" : "Packs"}`
+                                : formatWeight(item.quantity));
 
                           const lineTotal =
                             item.line_total !== undefined
@@ -2061,6 +2098,9 @@ Thank you for choosing Farmcust!`;
                         alt={item.name}
                         loading="lazy"
                         decoding="async"
+                        fetchPriority="low"
+                        width="90"
+                        height="90"
                       />
 
                       <div className="basket-item-info">
@@ -2227,6 +2267,41 @@ Thank you for choosing Farmcust!`;
                   {addressMessage && (
                     <p className="form-message">{addressMessage}</p>
                   )}
+                </div>
+
+                {/* Customer feedback section */}
+                <div className="checkout-address">
+                  <h3>Special Instructions & Feedback</h3>
+
+                  <p>
+                    Have any preferences or suggestions? Let us know!
+                  </p>
+
+                  <textarea
+                    value={specialInstructions}
+                    onChange={(event) =>
+                      setSpecialInstructions(
+                        event.target.value.slice(0, 300)
+                      )
+                    }
+                    maxLength={300}
+                    rows={4}
+                    placeholder="Example: Please send fresh, slightly raw bananas. Please call before delivery..."
+                    style={{
+                      width: "100%",
+                      boxSizing: "border-box",
+                      padding: "12px",
+                      border: "1px solid #dce5de",
+                      borderRadius: "8px",
+                      resize: "vertical",
+                      font: "inherit",
+                      minHeight: "100px",
+                    }}
+                  />
+
+                  <small style={{ color: "#718078" }}>
+                    {specialInstructions.length}/300 characters · Optional
+                  </small>
                 </div>
 
                 <div className="checkout-payment checkout-payment-options">
