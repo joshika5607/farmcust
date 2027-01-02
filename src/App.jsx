@@ -142,9 +142,11 @@ function getProductUnitPrice(product, appleSize = "Small") {
 }
 
 // Prefer the image stored in Supabase for each product.
+
 function getProductImage(product) {
   const name = (product.name || "").toLowerCase();
 
+  // Prefer the WebP image uploaded to Supabase.
   if (product.image_url?.startsWith("https://")) {
     return product.image_url;
   }
@@ -158,6 +160,7 @@ function getProductImage(product) {
 
   return match ? imageByName[match] : fallbackImage;
 }
+
 
 function normalizeCategory(value = "") {
   const category = value.toLowerCase().trim();
@@ -1454,7 +1457,7 @@ Thank you for choosing Farmcust!`;
             </p>
           ) : (
             <div className="product-grid">
-              {filteredProducts.map((product) => {
+              {filteredProducts.map((product, index) => {
                 const selectedUnits = selectedWeights[product.id] || 1;
                 const currentUnits = cart[product.id] || 0;
                 const unitType = getProductUnitType(product);
@@ -1467,14 +1470,18 @@ Thank you for choosing Farmcust!`;
                   <article className="product-card" key={product.id}>
                     <div className="product-image-wrap">
                       <img
-                        src={product.image}
-                        alt={product.name}
-                        loading="lazy"
-                        decoding="async"
-                        fetchPriority="low"
-                        width="480"
-                        height="360"
-                      />
+  src={product.image}
+  alt={product.name}
+  loading={index < 4 ? "eager" : "lazy"}
+  decoding="async"
+  fetchPriority={index === 0 ? "high" : "low"}
+  width="480"
+  height="360"
+  onError={(event) => {
+    event.currentTarget.onerror = null;
+    event.currentTarget.src = fallbackImage;
+  }}
+/>
                       <span className="fresh-tag">FRESH PICK</span>
                     </div>
 
