@@ -1190,7 +1190,7 @@ function AdminPanel({ user, onProductsChanged }) {
             gap: "15px",
           }}
         >
-          {filteredProducts.map((product) => {
+          {filteredProducts.map((product, index) => {
             const priceType = getAdminPriceType(product.name);
             const unitPrices = product.unit_prices || {};
 
@@ -1207,9 +1207,9 @@ function AdminPanel({ user, onProductsChanged }) {
                 <img
                   src={getProductImage(product)}
                   alt={product.name}
-                  loading="lazy"
+                  loading={index < 4 ? "eager" : "lazy"}
                   decoding="async"
-                  fetchPriority="low"
+                  fetchPriority={index === 0 ? "high" : "low"}
                   width="440"
                   height="290"
                   style={{
