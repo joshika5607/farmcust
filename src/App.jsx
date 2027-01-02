@@ -49,8 +49,8 @@ function getProductUnitType(product) {
     name.includes("corindor") ||
     name.includes("cilantro") ||
     name.includes("curry leaf") ||
-    name.includes("curry leaves")
-    name.includes("gongura")
+name.includes("curry leaves") ||
+name.includes("gongura")
   ) {
     return "pack";
   }
