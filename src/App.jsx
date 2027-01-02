@@ -29,6 +29,10 @@ const fallbackImage =
   "https://images.unsplash.com/photo-1542838132-92c53300491e?w=900";
 
 const MAX_PRODUCT_UNITS = 20;
+const FREE_DELIVERY_MINIMUM = 99;
+const DELIVERY_CHARGE = 27;
+const DISCOUNT_MINIMUM = 499;
+const DISCOUNT_RATE = 0.10;
 
 // Identify the way each product should be sold.
 function getProductUnitType(product) {
@@ -37,12 +41,14 @@ function getProductUnitType(product) {
   if (name.includes("custard apple")) return "weight";
   if (name.includes("pomegranate")) return "pomegranate-size";
 
-  // These four leafy vegetables are sold in packs.
+  // These leafy vegetables are sold in packs.
   if (
     name.includes("spinach") ||
     name.includes("mint") ||
     name.includes("coriander") ||
     name.includes("corindor") ||
+    name.includes("cilantro") ||
+    name.includes("curry leaf") ||
     name.includes("curry leaves")
   ) {
     return "pack";
@@ -135,15 +141,16 @@ function getProductUnitPrice(product, appleSize = "Small") {
   return Number(product.price) / 4;
 }
 
+// Prefer the image stored in Supabase for each product.
 function getProductImage(product) {
   const name = (product.name || "").toLowerCase();
-
-  if (name.includes("pineapple")) return imageByName.pineapple;
-  if (name.includes("walnut")) return imageByName.walnut;
 
   if (product.image_url?.startsWith("https://")) {
     return product.image_url;
   }
+
+  if (name.includes("pineapple")) return imageByName.pineapple;
+  if (name.includes("walnut")) return imageByName.walnut;
 
   const match = Object.keys(imageByName).find((key) =>
     name.includes(key)
@@ -333,6 +340,10 @@ function App() {
   const [orderHistoryLoading, setOrderHistoryLoading] = useState(false);
   const [orderHistoryMessage, setOrderHistoryMessage] = useState("");
 
+  // First-order delivery offer.
+  const [isFirstOrder, setIsFirstOrder] = useState(false);
+  const [firstOrderChecked, setFirstOrderChecked] = useState(false);
+
   // Order tracking.
   const [trackingOrderId, setTrackingOrderId] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
@@ -352,6 +363,8 @@ function App() {
 
   // Load products from Supabase.
   useEffect(() => {
+    let active = true;
+
     async function loadProducts() {
       setLoading(true);
 
@@ -359,6 +372,8 @@ function App() {
         .from("products")
         .select("*")
         .order("id", { ascending: true });
+
+      if (!active) return;
 
       if (error) {
         console.error("Supabase products error:", error);
@@ -380,6 +395,10 @@ function App() {
     }
 
     loadProducts();
+
+    return () => {
+      active = false;
+    };
   }, [productRefresh]);
 
   // Check login status and detect password recovery links.
@@ -413,6 +432,43 @@ function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  // Check whether the logged-in customer has placed an order before.
+  useEffect(() => {
+    let active = true;
+
+    async function checkFirstOrder() {
+      setFirstOrderChecked(false);
+
+      if (!user) {
+        setIsFirstOrder(false);
+        setFirstOrderChecked(true);
+        return;
+      }
+
+      const { count, error } = await supabase
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id);
+
+      if (!active) return;
+
+      if (error) {
+        console.error("First-order check error:", error);
+        setIsFirstOrder(false);
+      } else {
+        setIsFirstOrder(count === 0);
+      }
+
+      setFirstOrderChecked(true);
+    }
+
+    checkFirstOrder();
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   // Load saved addresses.
   async function loadAddresses() {
@@ -599,14 +655,27 @@ function App() {
   // Number of different products in the basket.
   const cartCount = cartItems.length;
 
+  // Product subtotal before discount and delivery.
   const total = cartItems.reduce(
     (sum, item) => sum + item.lineTotal,
     0
   );
 
-  // Free delivery on orders of ₹99 or more; otherwise charge ₹27.
-  const shippingCharge = total >= 99 || total === 0 ? 0 : 27;
-  const grandTotal = total + shippingCharge;
+  // 10% discount applies only when subtotal is above ₹499.
+  const discount =
+    total > DISCOUNT_MINIMUM
+      ? Math.round(total * DISCOUNT_RATE * 100) / 100
+      : 0;
+
+  // First order or subtotal of ₹99 and above gets free delivery.
+  const shippingCharge =
+    total === 0 ||
+    (firstOrderChecked && isFirstOrder) ||
+    total >= FREE_DELIVERY_MINIMUM
+      ? 0
+      : DELIVERY_CHARGE;
+
+  const grandTotal = total - discount + shippingCharge;
 
   function showCartMessage(message) {
     setCartMessage(message);
@@ -824,6 +893,8 @@ function App() {
     setSelectedAddressId("");
     setOrderHistory([]);
     setOrderHistoryMessage("");
+    setIsFirstOrder(false);
+    setFirstOrderChecked(true);
     setAccountOpen(false);
     setCartOpen(false);
   }
@@ -940,31 +1011,64 @@ function App() {
       0
     );
 
-    const deliveryCharge = orderSubtotal >= 99 ? 0 : 27;
-    const orderTotal = orderSubtotal + deliveryCharge;
-
-    const deliveryAddress = [
-      selectedAddress.address_line,
-      selectedAddress.city,
-      selectedAddress.state,
-      selectedAddress.pincode,
-    ]
-      .filter(Boolean)
-      .join(", ");
-
-    const whatsappWindow = window.open("about:blank", "_blank");
-
-    if (!whatsappWindow) {
-      setAddressMessage(
-        "Your browser blocked the WhatsApp window. Please allow pop-ups for this website and try again. Your order has not been saved."
-      );
-      return;
-    }
-
     setOrderLoading(true);
-    setAddressMessage("Saving your order...");
+    setAddressMessage("Checking your offers...");
 
     try {
+      // Verify previous orders immediately before checkout.
+      const {
+        count: previousOrderCount,
+        error: firstOrderError,
+      } = await supabase
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id);
+
+      if (firstOrderError) {
+        throw new Error(
+          "Could not verify your first-order offer. Please try again."
+        );
+      }
+
+      const firstOrder = previousOrderCount === 0;
+
+      const orderDiscount =
+        orderSubtotal > DISCOUNT_MINIMUM
+          ? Math.round(orderSubtotal * DISCOUNT_RATE * 100) / 100
+          : 0;
+
+      const deliveryCharge =
+        firstOrder || orderSubtotal >= FREE_DELIVERY_MINIMUM
+          ? 0
+          : DELIVERY_CHARGE;
+
+      const orderTotal =
+        orderSubtotal - orderDiscount + deliveryCharge;
+
+      setIsFirstOrder(firstOrder);
+      setFirstOrderChecked(true);
+
+      const deliveryAddress = [
+        selectedAddress.address_line,
+        selectedAddress.city,
+        selectedAddress.state,
+        selectedAddress.pincode,
+      ]
+        .filter(Boolean)
+        .join(", ");
+
+      // Open a blank window before saving to avoid popup blocking.
+      const whatsappWindow = window.open("about:blank", "_blank");
+
+      if (!whatsappWindow) {
+        setAddressMessage(
+          "Your browser blocked the WhatsApp window. Please allow pop-ups for this website and try again. Your order has not been saved."
+        );
+        return;
+      }
+
+      setAddressMessage("Saving your order...");
+
       const { data: savedOrder, error: orderError } = await supabase
         .from("orders")
         .insert({
@@ -984,7 +1088,10 @@ function App() {
         .select("id")
         .single();
 
-      if (orderError) throw orderError;
+      if (orderError) {
+        whatsappWindow.close();
+        throw orderError;
+      }
 
       const rows = orderItems.map((item) => ({
         order_id: savedOrder.id,
@@ -999,6 +1106,8 @@ function App() {
         .insert(rows);
 
       if (itemsError) {
+        whatsappWindow.close();
+
         throw new Error(
           `Order #${savedOrder.id} was saved, but its product details could not be saved: ${itemsError.message}`
         );
@@ -1026,7 +1135,16 @@ ORDER DETAILS
 ${productList}
 
 Subtotal: ₹${orderSubtotal.toFixed(2)}
-Delivery Charge: ${deliveryCharge === 0 ? "FREE" : `₹${deliveryCharge.toFixed(2)}`}
+Discount: ${
+        orderDiscount > 0
+          ? `10% OFF (-₹${orderDiscount.toFixed(2)})`
+          : "Not applicable"
+      }
+Delivery Charge: ${
+        deliveryCharge === 0
+          ? "FREE"
+          : `₹${deliveryCharge.toFixed(2)}`
+      }
 Total Amount: ₹${orderTotal.toFixed(2)}
 
 Payment Method: Cash on Delivery (COD)
@@ -1047,14 +1165,13 @@ Thank you for choosing Farmcust!`;
       setCart({});
       setSelectedWeights({});
       setSpecialInstructions("");
+      setIsFirstOrder(false);
 
       showCartMessage(
         `Order #${savedOrder.id} saved! Please press Send in WhatsApp.`
       );
     } catch (error) {
       console.error("Order saving error:", error);
-
-      whatsappWindow.close();
 
       setAddressMessage(
         `Could not complete checkout: ${error.message}`
@@ -1202,6 +1319,29 @@ Thank you for choosing Farmcust!`;
           </span>
         </nav>
       </header>
+
+      {/* Farmcust promotional offers */}
+      
+      {/* Farmcust moving promotional offers */}
+      <div className="farmcust-offer-banner">
+        <div className="farmcust-offer-track">
+          <span>🎉 FIRST ORDER? ENJOY FREE DELIVERY!</span>
+          <span className="offer-separator">✦</span>
+          <span>🚚 FREE DELIVERY ON ALL ORDERS ABOVE ₹99</span>
+          <span className="offer-separator">✦</span>
+          <span>🎁 GET 10% OFF ON ORDERS ABOVE ₹499</span>
+          <span className="offer-separator">✦</span>
+
+          {/* Repeat offers for seamless scrolling */}
+          <span>🎉 FIRST ORDER? ENJOY FREE DELIVERY!</span>
+          <span className="offer-separator">✦</span>
+          <span>🚚 FREE DELIVERY ON ALL ORDERS ABOVE ₹99</span>
+          <span className="offer-separator">✦</span>
+          <span>🎁 GET 10% OFF ON ORDERS ABOVE ₹499</span>
+          <span className="offer-separator">✦</span>
+        </div>
+      </div>
+
 
       <main id="home">
         {/* Premium Farmcust Hero Banner */}
@@ -2142,6 +2282,15 @@ Thank you for choosing Farmcust!`;
                   <strong>₹{total.toFixed(2)}</strong>
                 </div>
 
+                {discount > 0 && (
+                  <div className="basket-shipping-row">
+                    <span>10% discount</span>
+                    <strong style={{ color: "#238636" }}>
+                      -₹{discount.toFixed(2)}
+                    </strong>
+                  </div>
+                )}
+
                 <div className="basket-shipping-row">
                   <span>Delivery charge</span>
                   <strong>
@@ -2151,15 +2300,36 @@ Thank you for choosing Farmcust!`;
                   </strong>
                 </div>
 
-                {total > 0 && total < 99 && (
+                {!firstOrderChecked && user && total > 0 && total < 99 && (
                   <p className="free-delivery-hint">
-                    Add ₹{(99 - total).toFixed(2)} more to get free delivery!
+                    Checking your first-order free delivery offer...
                   </p>
                 )}
 
+                {firstOrderChecked && isFirstOrder && total > 0 && (
+                  <p className="free-delivery-success">
+                    🎉 Your first order qualifies for FREE delivery!
+                  </p>
+                )}
+
+                {total > 0 &&
+                  total < 99 &&
+                  firstOrderChecked &&
+                  !isFirstOrder && (
+                    <p className="free-delivery-hint">
+                      Add ₹{(99 - total).toFixed(2)} more to get free delivery!
+                    </p>
+                  )}
+
                 {total >= 99 && (
                   <p className="free-delivery-success">
-                    Great! Your order qualifies for free delivery.
+                    🎉 Great! Your order qualifies for FREE delivery.
+                  </p>
+                )}
+
+                {total > DISCOUNT_MINIMUM && (
+                  <p className="free-delivery-success">
+                    🎁 Congratulations! You saved ₹{discount.toFixed(2)} with your 10% discount.
                   </p>
                 )}
 
