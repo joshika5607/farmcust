@@ -150,6 +150,7 @@ function compressImageToWebP(file) {
 }
 
 // PRODUCT PRICE TYPE
+// PRODUCT PRICE TYPE
 function getAdminPriceType(name) {
   const product = (name || "").toLowerCase().trim();
 
@@ -158,13 +159,16 @@ function getAdminPriceType(name) {
   if (product.includes("pomegranate")) return "pomegranate-size";
   if (product.includes("apple")) return "apple";
 
+  // Leafy vegetables sold in packs.
   if (
     product.includes("spinach") ||
     product.includes("mint") ||
     product.includes("coriander") ||
     product.includes("corindor") ||
     product.includes("curry leaf") ||
-    product.includes("cilantro")
+    product.includes("curry leaves") ||
+    product.includes("cilantro") ||
+    product.includes("gongura")
   ) {
     return "pack";
   }
