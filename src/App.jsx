@@ -34,16 +34,23 @@ const MAX_PRODUCT_UNITS = 20;
 function getProductUnitType(product) {
   const name = (product.name || "").toLowerCase();
 
-  if (name.includes("avocado") || name.includes("kiwi") || name.includes("strawberr")) {
+  if (
+    name.includes("avocado") ||
+    name.includes("kiwi") ||
+    name.includes("strawberr")
+  ) {
     return "box";
   }
 
   if (name.includes("banana")) return "piece";
+
+  // Pineapple should be treated as a weight-based product
+  if (name.includes("pineapple")) return "weight";
+
   if (name.includes("apple")) return "apple-size";
 
   return "weight";
 }
-
 function formatWeight(units) {
   const grams = units * 250;
 
@@ -73,23 +80,34 @@ function formatProductQuantity(product, quantity, appleSize = "Small") {
 }
 
 // Return the selling price for one selected unit of a product.
+
+
 function getProductUnitPrice(product, appleSize = "Small") {
   const unitType = getProductUnitType(product);
 
-  if (unitType === "box") return 150;
-  if (unitType === "piece") return 5;
+  // Read prices saved in Supabase
+  const unitPrices = product.unit_prices || {};
+
+  if (unitType === "box") {
+    return Number(unitPrices.box ?? product.price ?? 150);
+  }
+
+  if (unitType === "piece") {
+    return Number(unitPrices.piece ?? product.price ?? 5);
+  }
 
   if (unitType === "apple-size") {
     const applePrices = {
       Small: 160,
       Medium: 200,
       Large: 260,
+      ...unitPrices,
     };
 
-    return applePrices[appleSize] ?? applePrices.Small;
+    return Number(applePrices[appleSize] ?? applePrices.Small);
   }
 
-  // Keep the existing 250 gm price calculation for other products.
+  // Weight-based products
   return Number(product.price) / 4;
 }
 

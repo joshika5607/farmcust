@@ -9,6 +9,10 @@ const emptyProduct = {
   image_url: "",
   description: "",
   stock: "0",
+  unitPrice: "",
+  smallPrice: "",
+  mediumPrice: "",
+  largePrice: "",
 };
 
 const statuses = [
@@ -60,12 +64,34 @@ const inputStyle = {
   marginTop: "6px",
 };
 
+function getAdminPriceType(name) {
+  const product = (name || "").toLowerCase();
+
+  // Pineapple must be checked before apple
+  if (product.includes("pineapple")) return "weight";
+
+  if (product.includes("apple")) return "apple";
+
+  if (
+    product.includes("avocado") ||
+    product.includes("kiwi") ||
+    product.includes("strawberr")
+  ) {
+    return "box";
+  }
+
+  if (product.includes("banana")) return "piece";
+
+  return "weight";
+}
+
 function getProductImage(product) {
   if (product.image_url?.startsWith("https://")) {
     return product.image_url;
   }
 
   const name = (product.name || "").toLowerCase();
+
   const match = Object.keys(adminImages).find((key) =>
     name.includes(key)
   );
@@ -92,7 +118,7 @@ function AdminPanel({ user, onProductsChanged }) {
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
 
-  const [form, setForm] = useState(emptyProduct);
+  const [form, setForm] = useState({ ...emptyProduct });
   const [editingId, setEditingId] = useState(null);
 
   const [loading, setLoading] = useState(false);
@@ -193,6 +219,10 @@ function AdminPanel({ user, onProductsChanged }) {
   function startEditing(product) {
     setEditingId(product.id);
 
+    const unitPrices = product.unit_prices || {};
+    const priceType = getAdminPriceType(product.name);
+    const oldPrice = Number(product.price) || 0;
+
     setForm({
       name: product.name || "",
       category: product.category || "Fruits",
@@ -200,6 +230,18 @@ function AdminPanel({ user, onProductsChanged }) {
       image_url: product.image_url || "",
       description: product.description || "",
       stock: String(product.stock ?? 0),
+
+      unitPrice: String(
+        unitPrices.box ??
+        unitPrices.piece ??
+        (priceType === "box" || priceType === "piece"
+          ? oldPrice
+          : "")
+      ),
+
+      smallPrice: String(unitPrices.Small ?? 160),
+      mediumPrice: String(unitPrices.Medium ?? 200),
+      largePrice: String(unitPrices.Large ?? 260),
     });
 
     setMessage("");
@@ -225,12 +267,31 @@ function AdminPanel({ user, onProductsChanged }) {
       return;
     }
 
+    const priceType = getAdminPriceType(form.name);
+
+    let pricesToValidate = [];
+
+    if (priceType === "apple") {
+      pricesToValidate = [
+        form.smallPrice,
+        form.mediumPrice,
+        form.largePrice,
+      ];
+    } else if (priceType === "weight") {
+      pricesToValidate = [form.price];
+    } else {
+      pricesToValidate = [form.unitPrice];
+    }
+
     if (
-      form.price === "" ||
-      !Number.isFinite(Number(form.price)) ||
-      Number(form.price) < 0
+      pricesToValidate.some(
+        (value) =>
+          value === "" ||
+          !Number.isFinite(Number(value)) ||
+          Number(value) < 0
+      )
     ) {
-      setMessage("Please enter a valid product price.");
+      setMessage("Please enter valid prices for all price options.");
       return;
     }
 
@@ -254,10 +315,36 @@ function AdminPanel({ user, onProductsChanged }) {
     setLoading(true);
     setMessage("");
 
+    let savedPrice = Number(form.price);
+    let unitPrices = {};
+
+    if (priceType === "apple") {
+      savedPrice = Number(form.smallPrice);
+
+      unitPrices = {
+        Small: Number(form.smallPrice),
+        Medium: Number(form.mediumPrice),
+        Large: Number(form.largePrice),
+      };
+    } else if (priceType === "box") {
+      savedPrice = Number(form.unitPrice);
+
+      unitPrices = {
+        box: Number(form.unitPrice),
+      };
+    } else if (priceType === "piece") {
+      savedPrice = Number(form.unitPrice);
+
+      unitPrices = {
+        piece: Number(form.unitPrice),
+      };
+    }
+
     const productData = {
       name: form.name.trim(),
       category: form.category,
-      price: Number(form.price),
+      price: savedPrice,
+      unit_prices: unitPrices,
       image_url: form.image_url.trim() || null,
       description: form.description.trim() || null,
       stock: Number(form.stock),
@@ -283,6 +370,7 @@ function AdminPanel({ user, onProductsChanged }) {
       );
 
       resetForm();
+
       await loadProducts();
       onProductsChanged?.();
     }
@@ -308,6 +396,7 @@ function AdminPanel({ user, onProductsChanged }) {
       setMessage("Could not delete product: " + error.message);
     } else {
       setMessage("Product deleted successfully!");
+
       await loadProducts();
       onProductsChanged?.();
 
@@ -516,7 +605,9 @@ function AdminPanel({ user, onProductsChanged }) {
         )}
 
         {filteredOrders.length === 0 && !ordersLoading && (
-          <p style={{ color: "#718078" }}>No matching orders found.</p>
+          <p style={{ color: "#718078" }}>
+            No matching orders found.
+          </p>
         )}
 
         <div style={{ display: "grid", gap: "13px" }}>
@@ -585,7 +676,9 @@ function AdminPanel({ user, onProductsChanged }) {
 
                 <div>
                   <strong>Order Amount</strong>
-                  <div>₹{Number(order.total || 0).toFixed(2)}</div>
+                  <div>
+                    ₹{Number(order.total || 0).toFixed(2)}
+                  </div>
                 </div>
 
                 <div>
@@ -696,21 +789,121 @@ function AdminPanel({ user, onProductsChanged }) {
             </select>
           </label>
 
-          <label>
-            Price (₹)
+          {/* APPLE PRICES */}
+          {getAdminPriceType(form.name) === "apple" && (
+            <>
+              <label>
+                Small Apple Price (₹)
 
-            <input
-              style={inputStyle}
-              name="price"
-              type="number"
-              min="0"
-              step="0.01"
-              value={form.price}
-              onChange={updateField}
-              placeholder="120"
-              required
-            />
-          </label>
+                <input
+                  style={inputStyle}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.smallPrice}
+                  onChange={(event) =>
+                    setForm((previous) => ({
+                      ...previous,
+                      smallPrice: event.target.value,
+                    }))
+                  }
+                  placeholder="160"
+                  required
+                />
+              </label>
+
+              <label>
+                Medium Apple Price (₹)
+
+                <input
+                  style={inputStyle}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.mediumPrice}
+                  onChange={(event) =>
+                    setForm((previous) => ({
+                      ...previous,
+                      mediumPrice: event.target.value,
+                    }))
+                  }
+                  placeholder="200"
+                  required
+                />
+              </label>
+
+              <label>
+                Large Apple Price (₹)
+
+                <input
+                  style={inputStyle}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.largePrice}
+                  onChange={(event) =>
+                    setForm((previous) => ({
+                      ...previous,
+                      largePrice: event.target.value,
+                    }))
+                  }
+                  placeholder="260"
+                  required
+                />
+              </label>
+            </>
+          )}
+
+          {/* BOX AND PIECE PRICES */}
+          {(getAdminPriceType(form.name) === "box" ||
+            getAdminPriceType(form.name) === "piece") && (
+            <label>
+              Price per{" "}
+              {getAdminPriceType(form.name) === "box"
+                ? "box"
+                : "piece"}{" "}
+              (₹)
+
+              <input
+                style={inputStyle}
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.unitPrice}
+                onChange={(event) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    unitPrice: event.target.value,
+                  }))
+                }
+                placeholder={
+                  getAdminPriceType(form.name) === "piece"
+                    ? "5"
+                    : "150"
+                }
+                required
+              />
+            </label>
+          )}
+
+          {/* WEIGHT-BASED PRICE */}
+          {getAdminPriceType(form.name) === "weight" && (
+            <label>
+              Price per kg (₹)
+
+              <input
+                style={inputStyle}
+                name="price"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.price}
+                onChange={updateField}
+                placeholder="120"
+                required
+              />
+            </label>
+          )}
 
           <label>
             Stock Quantity
@@ -834,83 +1027,112 @@ function AdminPanel({ user, onProductsChanged }) {
             gap: "15px",
           }}
         >
-          {products.map((product) => (
-            <div
-              key={product.id}
-              style={{
-                border: "1px solid #e5ebe6",
-                borderRadius: "12px",
-                overflow: "hidden",
-                background: "#ffffff",
-              }}
-            >
-              <img
-                src={getProductImage(product)}
-                alt={product.name}
+          {products.map((product) => {
+            const priceType = getAdminPriceType(product.name);
+            const unitPrices = product.unit_prices || {};
+
+            return (
+              <div
+                key={product.id}
                 style={{
-                  width: "100%",
-                  height: "145px",
-                  objectFit: "cover",
-                  display: "block",
+                  border: "1px solid #e5ebe6",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  background: "#ffffff",
                 }}
-                onError={(event) => {
-                  event.currentTarget.onerror = null;
-                  event.currentTarget.src = fallbackImage;
-                }}
-              />
-
-              <div style={{ padding: "14px" }}>
-                <strong>{product.name}</strong>
-
-                <p
+              >
+                <img
+                  src={getProductImage(product)}
+                  alt={product.name}
                   style={{
-                    margin: "6px 0",
-                    fontSize: "13px",
-                    color: "#718078",
+                    width: "100%",
+                    height: "145px",
+                    objectFit: "cover",
+                    display: "block",
                   }}
-                >
-                  {product.category}
-                </p>
-
-                <div style={{ fontWeight: 700, marginBottom: "5px" }}>
-                  ₹{Number(product.price).toFixed(2)}
-                </div>
-
-                <p
-                  style={{
-                    fontSize: "13px",
-                    color: "#718078",
-                    margin: "5px 0 12px",
+                  onError={(event) => {
+                    event.currentTarget.onerror = null;
+                    event.currentTarget.src = fallbackImage;
                   }}
-                >
-                  Stock: {product.stock ?? 0}
-                </p>
+                />
 
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <button
-                    type="button"
-                    style={{ ...buttonStyle, flex: 1 }}
-                    onClick={() => startEditing(product)}
-                  >
-                    Edit
-                  </button>
+                <div style={{ padding: "14px" }}>
+                  <strong>{product.name}</strong>
 
-                  <button
-                    type="button"
+                  <p
                     style={{
-                      ...buttonStyle,
-                      flex: 1,
-                      background: "#fff0f0",
-                      color: "#c03939",
+                      margin: "6px 0",
+                      fontSize: "13px",
+                      color: "#718078",
                     }}
-                    onClick={() => deleteProduct(product.id)}
                   >
-                    Delete
-                  </button>
+                    {product.category}
+                  </p>
+
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      marginBottom: "5px",
+                      lineHeight: 1.7,
+                    }}
+                  >
+                    {priceType === "apple" ? (
+                      <>
+                        Small: ₹{Number(unitPrices.Small ?? 160).toFixed(2)}
+                        <br />
+                        Medium: ₹{Number(unitPrices.Medium ?? 200).toFixed(2)}
+                        <br />
+                        Large: ₹{Number(unitPrices.Large ?? 260).toFixed(2)}
+                      </>
+                    ) : priceType === "box" ? (
+                      `₹${Number(
+                        unitPrices.box ?? product.price ?? 0
+                      ).toFixed(2)} / box`
+                    ) : priceType === "piece" ? (
+                      `₹${Number(
+                        unitPrices.piece ?? product.price ?? 0
+                      ).toFixed(2)} / piece`
+                    ) : (
+                      `₹${Number(product.price || 0).toFixed(2)} / kg`
+                    )}
+                  </div>
+
+                  <p
+                    style={{
+                      fontSize: "13px",
+                      color: "#718078",
+                      margin: "5px 0 12px",
+                    }}
+                  >
+                    Stock: {product.stock ?? 0}
+                  </p>
+
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      style={{ ...buttonStyle, flex: 1 }}
+                      onClick={() => startEditing(product)}
+                    >
+                      Edit
+                    </button>
+
+                    <button
+                      type="button"
+                      style={{
+                        ...buttonStyle,
+                        flex: 1,
+                        background: "#fff0f0",
+                        color: "#c03939",
+                      }}
+                      onClick={() => deleteProduct(product.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </section>
