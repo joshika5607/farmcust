@@ -82,6 +82,17 @@ function getAdminPriceType(name) {
   if (product.includes("apple")) return "apple";
 
   if (
+    product.includes("spinach") ||
+    product.includes("mint") ||
+    product.includes("coriander") ||
+    product.includes("corindor") ||
+    product.includes("curry leaf") ||
+    product.includes("cilantro")
+  ) {
+    return "pack";
+  }
+
+  if (
     product.includes("avocado") ||
     product.includes("kiwi") ||
     product.includes("strawberr")
@@ -255,10 +266,13 @@ function AdminPanel({ user, onProductsChanged }) {
       stock: String(product.stock ?? 0),
 
       unitPrice: String(
+        unitPrices.pack ??
         unitPrices.box ??
         unitPrices.piece ??
         (
-          priceType === "box" || priceType === "piece"
+          priceType === "pack" ||
+          priceType === "box" ||
+          priceType === "piece"
             ? oldPrice
             : ""
         )
@@ -368,17 +382,15 @@ function AdminPanel({ user, onProductsChanged }) {
         Medium: Number(form.mediumPrice),
         Large: Number(form.largePrice),
       };
-    } else if (priceType === "box") {
+    } else if (
+      priceType === "pack" ||
+      priceType === "box" ||
+      priceType === "piece"
+    ) {
       savedPrice = Number(form.unitPrice);
 
       unitPrices = {
-        box: Number(form.unitPrice),
-      };
-    } else if (priceType === "piece") {
-      savedPrice = Number(form.unitPrice);
-
-      unitPrices = {
-        piece: Number(form.unitPrice),
+        [priceType]: Number(form.unitPrice),
       };
     }
 
@@ -953,12 +965,17 @@ function AdminPanel({ user, onProductsChanged }) {
             </>
           )}
 
-          {/* BOX AND PIECE PRICES */}
-          {(currentPriceType === "box" ||
+          {/* PACK, BOX AND PIECE PRICES */}
+          {(currentPriceType === "pack" ||
+            currentPriceType === "box" ||
             currentPriceType === "piece") && (
             <label>
               Price per{" "}
-              {currentPriceType === "box" ? "box" : "piece"} (₹)
+              {currentPriceType === "pack"
+                ? "pack"
+                : currentPriceType === "box"
+                  ? "box"
+                  : "piece"} (₹)
 
               <input
                 style={inputStyle}
@@ -1245,6 +1262,10 @@ function AdminPanel({ user, onProductsChanged }) {
                           unitPrices.Large ?? product.price ?? 0
                         ).toFixed(2)}
                       </>
+                    ) : priceType === "pack" ? (
+                      `₹${Number(
+                        unitPrices.pack ?? product.price ?? 0
+                      ).toFixed(2)} / pack`
                     ) : priceType === "box" ? (
                       `₹${Number(
                         unitPrices.box ?? product.price ?? 0
