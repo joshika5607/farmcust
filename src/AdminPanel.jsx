@@ -64,12 +64,21 @@ const inputStyle = {
   marginTop: "6px",
 };
 
+function normalizeSearch(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+// PRODUCT PRICE TYPE
 function getAdminPriceType(name) {
-  const product = (name || "").toLowerCase();
+  const product = (name || "").toLowerCase().trim();
 
-  // Pineapple must be checked before apple
+  if (product.includes("custard apple")) return "weight";
   if (product.includes("pineapple")) return "weight";
-
+  if (product.includes("pomegranate")) return "pomegranate-size";
   if (product.includes("apple")) return "apple";
 
   if (
@@ -85,6 +94,7 @@ function getAdminPriceType(name) {
   return "weight";
 }
 
+// PRODUCT IMAGE
 function getProductImage(product) {
   if (product.image_url?.startsWith("https://")) {
     return product.image_url;
@@ -99,6 +109,7 @@ function getProductImage(product) {
   return match ? adminImages[match] : fallbackImage;
 }
 
+// ORDER STATUS COLOR
 function getStatusColor(status) {
   const colors = {
     Placed: "#64748b",
@@ -123,12 +134,16 @@ function AdminPanel({ user, onProductsChanged }) {
 
   const [loading, setLoading] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [productsLoading, setProductsLoading] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
 
   const [message, setMessage] = useState("");
   const [orderMessage, setOrderMessage] = useState("");
-  const [searchOrder, setSearchOrder] = useState("");
 
+  const [searchOrder, setSearchOrder] = useState("");
+  const [searchProduct, setSearchProduct] = useState("");
+
+  // CHECK ADMIN ACCESS
   useEffect(() => {
     let active = true;
 
@@ -168,7 +183,10 @@ function AdminPanel({ user, onProductsChanged }) {
     };
   }, [user]);
 
+  // LOAD PRODUCTS
   async function loadProducts() {
+    setProductsLoading(true);
+
     const { data, error } = await supabase
       .from("products")
       .select("*")
@@ -176,12 +194,15 @@ function AdminPanel({ user, onProductsChanged }) {
 
     if (error) {
       setMessage("Could not load products: " + error.message);
-      return;
+    } else {
+      setProducts(data || []);
+      setMessage("");
     }
 
-    setProducts(data || []);
+    setProductsLoading(false);
   }
 
+  // LOAD ORDERS
   async function loadOrders() {
     setOrdersLoading(true);
     setOrderMessage("");
@@ -207,6 +228,7 @@ function AdminPanel({ user, onProductsChanged }) {
     }
   }, [isAdmin]);
 
+  // UPDATE FORM FIELDS
   function updateField(event) {
     const { name, value } = event.target;
 
@@ -216,6 +238,7 @@ function AdminPanel({ user, onProductsChanged }) {
     }));
   }
 
+  // EDIT PRODUCT
   function startEditing(product) {
     setEditingId(product.id);
 
@@ -234,14 +257,25 @@ function AdminPanel({ user, onProductsChanged }) {
       unitPrice: String(
         unitPrices.box ??
         unitPrices.piece ??
-        (priceType === "box" || priceType === "piece"
-          ? oldPrice
-          : "")
+        (
+          priceType === "box" || priceType === "piece"
+            ? oldPrice
+            : ""
+        )
       ),
 
-      smallPrice: String(unitPrices.Small ?? 160),
-      mediumPrice: String(unitPrices.Medium ?? 200),
-      largePrice: String(unitPrices.Large ?? 260),
+      smallPrice: String(
+        unitPrices.Small ??
+        (priceType === "pomegranate-size" ? oldPrice : 160)
+      ),
+      mediumPrice: String(
+        unitPrices.Medium ??
+        (priceType === "pomegranate-size" ? oldPrice : 200)
+      ),
+      largePrice: String(
+        unitPrices.Large ??
+        (priceType === "pomegranate-size" ? oldPrice : 260)
+      ),
     });
 
     setMessage("");
@@ -254,11 +288,13 @@ function AdminPanel({ user, onProductsChanged }) {
       });
   }
 
+  // RESET FORM
   function resetForm() {
     setForm({ ...emptyProduct });
     setEditingId(null);
   }
 
+  // SAVE PRODUCT
   async function saveProduct(event) {
     event.preventDefault();
 
@@ -271,7 +307,10 @@ function AdminPanel({ user, onProductsChanged }) {
 
     let pricesToValidate = [];
 
-    if (priceType === "apple") {
+    if (
+      priceType === "apple" ||
+      priceType === "pomegranate-size"
+    ) {
       pricesToValidate = [
         form.smallPrice,
         form.mediumPrice,
@@ -318,7 +357,10 @@ function AdminPanel({ user, onProductsChanged }) {
     let savedPrice = Number(form.price);
     let unitPrices = {};
 
-    if (priceType === "apple") {
+    if (
+      priceType === "apple" ||
+      priceType === "pomegranate-size"
+    ) {
       savedPrice = Number(form.smallPrice);
 
       unitPrices = {
@@ -378,6 +420,7 @@ function AdminPanel({ user, onProductsChanged }) {
     setLoading(false);
   }
 
+  // DELETE PRODUCT
   async function deleteProduct(id) {
     const confirmed = window.confirm(
       "Are you sure you want to delete this product?"
@@ -406,6 +449,7 @@ function AdminPanel({ user, onProductsChanged }) {
     }
   }
 
+  // UPDATE ORDER STATUS
   async function updateOrderStatus(orderId, newStatus) {
     setUpdatingOrderId(orderId);
     setOrderMessage("");
@@ -443,15 +487,35 @@ function AdminPanel({ user, onProductsChanged }) {
     (order) => order.status === "Delivered"
   ).length;
 
-  const filteredOrders = orders.filter((order) => {
-    const search = searchOrder.toLowerCase();
+  // FILTER ORDERS
+  const normalizedOrderSearch = normalizeSearch(searchOrder);
 
+  const filteredOrders = orders.filter((order) => {
     return (
-      String(order.id).toLowerCase().includes(search) ||
-      (order.full_name || "").toLowerCase().includes(search) ||
-      String(order.phone || "").includes(search)
+      String(order.id).toLowerCase().includes(normalizedOrderSearch) ||
+      normalizeSearch(order.full_name).includes(normalizedOrderSearch) ||
+      String(order.phone || "").includes(normalizedOrderSearch)
     );
   });
+
+  // FILTER PRODUCTS
+  const normalizedProductSearch = normalizeSearch(searchProduct);
+
+  const filteredProducts = products.filter((product) => {
+    if (!normalizedProductSearch) return true;
+
+    const name = normalizeSearch(product.name);
+    const category = normalizeSearch(product.category);
+    const description = normalizeSearch(product.description);
+
+    return (
+      name.includes(normalizedProductSearch) ||
+      category.includes(normalizedProductSearch) ||
+      description.includes(normalizedProductSearch)
+    );
+  });
+
+  const currentPriceType = getAdminPriceType(form.name);
 
   return (
     <section
@@ -555,7 +619,7 @@ function AdminPanel({ user, onProductsChanged }) {
         ))}
       </div>
 
-      {/* ORDERS */}
+      {/* CUSTOMER ORDERS */}
       <div style={{ ...cardStyle, marginBottom: "25px" }}>
         <div
           style={{
@@ -701,6 +765,34 @@ function AdminPanel({ user, onProductsChanged }) {
                 </div>
               </div>
 
+              {/* CUSTOMER INSTRUCTIONS AND FEEDBACK */}
+              <div
+                style={{
+                  background: "#f0f7f1",
+                  border: "1px solid #dce9de",
+                  borderRadius: "10px",
+                  padding: "12px",
+                  marginBottom: "14px",
+                }}
+              >
+                <strong style={{ fontSize: "13px" }}>
+                  Customer Instructions & Feedback
+                </strong>
+
+                <p
+                  style={{
+                    margin: "7px 0 0",
+                    fontSize: "13px",
+                    color: "#52645a",
+                    whiteSpace: "pre-wrap",
+                    overflowWrap: "anywhere",
+                  }}
+                >
+                  {order.special_instructions?.trim() ||
+                    "No special instructions provided."}
+                </p>
+              </div>
+
               <label
                 style={{
                   display: "block",
@@ -789,11 +881,14 @@ function AdminPanel({ user, onProductsChanged }) {
             </select>
           </label>
 
-          {/* APPLE PRICES */}
-          {getAdminPriceType(form.name) === "apple" && (
+          {/* APPLE AND POMEGRANATE SIZE PRICES */}
+          {(currentPriceType === "apple" ||
+            currentPriceType === "pomegranate-size") && (
             <>
               <label>
-                Small Apple Price (₹)
+                {currentPriceType === "pomegranate-size"
+                  ? "Small Pomegranate Price (₹)"
+                  : "Small Apple Price (₹)"}
 
                 <input
                   style={inputStyle}
@@ -813,7 +908,9 @@ function AdminPanel({ user, onProductsChanged }) {
               </label>
 
               <label>
-                Medium Apple Price (₹)
+                {currentPriceType === "pomegranate-size"
+                  ? "Medium Pomegranate Price (₹)"
+                  : "Medium Apple Price (₹)"}
 
                 <input
                   style={inputStyle}
@@ -833,7 +930,9 @@ function AdminPanel({ user, onProductsChanged }) {
               </label>
 
               <label>
-                Large Apple Price (₹)
+                {currentPriceType === "pomegranate-size"
+                  ? "Large Pomegranate Price (₹)"
+                  : "Large Apple Price (₹)"}
 
                 <input
                   style={inputStyle}
@@ -855,14 +954,11 @@ function AdminPanel({ user, onProductsChanged }) {
           )}
 
           {/* BOX AND PIECE PRICES */}
-          {(getAdminPriceType(form.name) === "box" ||
-            getAdminPriceType(form.name) === "piece") && (
+          {(currentPriceType === "box" ||
+            currentPriceType === "piece") && (
             <label>
               Price per{" "}
-              {getAdminPriceType(form.name) === "box"
-                ? "box"
-                : "piece"}{" "}
-              (₹)
+              {currentPriceType === "box" ? "box" : "piece"} (₹)
 
               <input
                 style={inputStyle}
@@ -877,9 +973,7 @@ function AdminPanel({ user, onProductsChanged }) {
                   }))
                 }
                 placeholder={
-                  getAdminPriceType(form.name) === "piece"
-                    ? "5"
-                    : "150"
+                  currentPriceType === "piece" ? "5" : "150"
                 }
                 required
               />
@@ -887,7 +981,7 @@ function AdminPanel({ user, onProductsChanged }) {
           )}
 
           {/* WEIGHT-BASED PRICE */}
-          {getAdminPriceType(form.name) === "weight" && (
+          {currentPriceType === "weight" && (
             <label>
               Price per kg (₹)
 
@@ -939,6 +1033,8 @@ function AdminPanel({ user, onProductsChanged }) {
               <img
                 src={form.image_url}
                 alt="Product preview"
+                loading="lazy"
+                decoding="async"
                 style={{
                   width: "100px",
                   height: "85px",
@@ -1018,7 +1114,57 @@ function AdminPanel({ user, onProductsChanged }) {
           {products.length} products in your store
         </p>
 
-        {products.length === 0 && <p>No products found.</p>}
+        {/* PRODUCT SEARCH */}
+        <div
+          style={{
+            display: "flex",
+            gap: "10px",
+            flexWrap: "wrap",
+            marginBottom: "15px",
+          }}
+        >
+          <input
+            style={{
+              ...inputStyle,
+              flex: "1 1 240px",
+              marginTop: 0,
+            }}
+            type="search"
+            placeholder="🔍 Search name, category or description..."
+            value={searchProduct}
+            onChange={(event) => setSearchProduct(event.target.value)}
+          />
+
+          {searchProduct && (
+            <button
+              type="button"
+              style={{
+                ...buttonStyle,
+                background: "#e9efeb",
+                color: "#304c3b",
+              }}
+              onClick={() => setSearchProduct("")}
+            >
+              Clear Search
+            </button>
+          )}
+        </div>
+
+        {productsLoading ? (
+          <p style={{ color: "#718078" }}>Loading products...</p>
+        ) : products.length === 0 ? (
+          <p style={{ color: "#718078" }}>
+            No products are loaded. Check your Supabase connection and refresh the dashboard.
+          </p>
+        ) : filteredProducts.length === 0 ? (
+          <p style={{ color: "#718078" }}>
+            No matching products found for "{searchProduct}". Try a different word or clear your search.
+          </p>
+        ) : (
+          <p style={{ color: "#718078", fontSize: "13px" }}>
+            Showing {filteredProducts.length} of {products.length} products.
+          </p>
+        )}
 
         <div
           style={{
@@ -1027,7 +1173,7 @@ function AdminPanel({ user, onProductsChanged }) {
             gap: "15px",
           }}
         >
-          {products.map((product) => {
+          {filteredProducts.map((product) => {
             const priceType = getAdminPriceType(product.name);
             const unitPrices = product.unit_prices || {};
 
@@ -1044,6 +1190,11 @@ function AdminPanel({ user, onProductsChanged }) {
                 <img
                   src={getProductImage(product)}
                   alt={product.name}
+                  loading="lazy"
+                  decoding="async"
+                  fetchPriority="low"
+                  width="440"
+                  height="290"
                   style={{
                     width: "100%",
                     height: "145px",
@@ -1076,13 +1227,23 @@ function AdminPanel({ user, onProductsChanged }) {
                       lineHeight: 1.7,
                     }}
                   >
-                    {priceType === "apple" ? (
+                    {priceType === "apple" ||
+                    priceType === "pomegranate-size" ? (
                       <>
-                        Small: ₹{Number(unitPrices.Small ?? 160).toFixed(2)}
+                        Small: ₹
+                        {Number(
+                          unitPrices.Small ?? product.price ?? 0
+                        ).toFixed(2)}
                         <br />
-                        Medium: ₹{Number(unitPrices.Medium ?? 200).toFixed(2)}
+                        Medium: ₹
+                        {Number(
+                          unitPrices.Medium ?? product.price ?? 0
+                        ).toFixed(2)}
                         <br />
-                        Large: ₹{Number(unitPrices.Large ?? 260).toFixed(2)}
+                        Large: ₹
+                        {Number(
+                          unitPrices.Large ?? product.price ?? 0
+                        ).toFixed(2)}
                       </>
                     ) : priceType === "box" ? (
                       `₹${Number(

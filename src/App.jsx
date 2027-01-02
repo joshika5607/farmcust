@@ -34,6 +34,12 @@ const MAX_PRODUCT_UNITS = 20;
 function getProductUnitType(product) {
   const name = (product.name || "").toLowerCase();
 
+  // Custard apple must be checked before regular apple.
+  if (name.includes("custard apple")) return "weight";
+
+  // Pomegranates are sold by selected size.
+  if (name.includes("pomegranate")) return "pomegranate-size";
+
   if (
     name.includes("avocado") ||
     name.includes("kiwi") ||
@@ -44,13 +50,13 @@ function getProductUnitType(product) {
 
   if (name.includes("banana")) return "piece";
 
-  // Pineapple should be treated as a weight-based product
   if (name.includes("pineapple")) return "weight";
 
   if (name.includes("apple")) return "apple-size";
 
   return "weight";
 }
+
 function formatWeight(units) {
   const grams = units * 250;
 
@@ -76,16 +82,18 @@ function formatProductQuantity(product, quantity, appleSize = "Small") {
     return `${quantity} ${appleSize} ${quantity === 1 ? "Apple" : "Apples"}`;
   }
 
+  if (unitType === "pomegranate-size") {
+    return `${quantity} ${appleSize} ${
+      quantity === 1 ? "Pomegranate" : "Pomegranates"
+    }`;
+  }
+
   return formatWeight(quantity);
 }
 
 // Return the selling price for one selected unit of a product.
-
-
 function getProductUnitPrice(product, appleSize = "Small") {
   const unitType = getProductUnitType(product);
-
-  // Read prices saved in Supabase
   const unitPrices = product.unit_prices || {};
 
   if (unitType === "box") {
@@ -96,18 +104,21 @@ function getProductUnitPrice(product, appleSize = "Small") {
     return Number(unitPrices.piece ?? product.price ?? 5);
   }
 
-  if (unitType === "apple-size") {
-    const applePrices = {
+  if (
+    unitType === "apple-size" ||
+    unitType === "pomegranate-size"
+  ) {
+    const sizePrices = {
       Small: 160,
       Medium: 200,
       Large: 260,
       ...unitPrices,
     };
 
-    return Number(applePrices[appleSize] ?? applePrices.Small);
+    return Number(sizePrices[appleSize] ?? sizePrices.Small);
   }
 
-  // Weight-based products
+  // Weight-based products: product.price is the price per kg.
   return Number(product.price) / 4;
 }
 
@@ -261,9 +272,8 @@ function App() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
 
-  // Cart stores the number of 250 gm portions for each product.
+  // Cart stores the number of 250 gm portions for weight-based products.
   const [cart, setCart] = useState({});
-  // This selection stores either weight portions or box/piece quantities.
   const [selectedWeights, setSelectedWeights] = useState({});
   const [selectedAppleSizes, setSelectedAppleSizes] = useState({});
   const [cartOpen, setCartOpen] = useState(false);
@@ -307,7 +317,7 @@ function App() {
   const [orderHistoryLoading, setOrderHistoryLoading] = useState(false);
   const [orderHistoryMessage, setOrderHistoryMessage] = useState("");
 
-  // Order tracking
+  // Order tracking.
   const [trackingOrderId, setTrackingOrderId] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [trackingResult, setTrackingResult] = useState(null);
@@ -594,7 +604,7 @@ function App() {
     }, 5000);
   }
 
-  // Add the selected weight, box, piece or apple size to the basket.
+  // Add the selected weight, box, piece or size to the basket.
   function addToCart(id) {
     const product = products.find((item) => item.id === id);
 
@@ -868,7 +878,6 @@ function App() {
       return;
     }
 
-    // Check that the saved address is in the delivery area.
     const orderPincode = String(selectedAddress.pincode || "").trim();
 
     if (!deliveryAreas[orderPincode]) {
@@ -882,12 +891,12 @@ function App() {
       product_id: Number(item.id),
       product_name: item.name,
       quantity: Number(item.quantity),
-      // Keep these existing JSON keys for compatibility with old orders/admin views.
-      // For box/piece/apple items, weight_grams is null and weight_label contains the unit.
       weight_grams: item.weightGrams,
       weight_label: item.weightLabel,
       unit_type: item.unitType,
       apple_size: item.unitType === "apple-size" ? item.appleSize : null,
+      pomegranate_size:
+        item.unitType === "pomegranate-size" ? item.appleSize : null,
       price: Number(item.unitPrice),
       line_total: Number(item.lineTotal),
     }));
@@ -927,7 +936,6 @@ function App() {
       .filter(Boolean)
       .join(", ");
 
-    // Open a blank tab first so the browser does not block WhatsApp.
     const whatsappWindow = window.open("about:blank", "_blank");
 
     if (!whatsappWindow) {
@@ -961,8 +969,6 @@ function App() {
 
       if (orderError) throw orderError;
 
-      // Keep the existing order_items table columns.
-      // The order JSON above stores the readable unit and apple size.
       const rows = orderItems.map((item) => ({
         order_id: savedOrder.id,
         product_id: item.product_id,
@@ -1239,11 +1245,11 @@ Thank you for choosing Farmcust!`;
               }}
             >
               <img
-  src={tile.image}
-  alt={tile.name}
-  loading="lazy"
-  decoding="async"
-/>
+                src={tile.image}
+                alt={tile.name}
+                loading="lazy"
+                decoding="async"
+              />
               <span className="tile-shade" />
               <span className="tile-copy">
                 <strong>{tile.name}</strong>
@@ -1311,11 +1317,15 @@ Thank you for choosing Farmcust!`;
                       </div>
 
                       <div className="product-weight-area">
-                        {unitType === "apple-size" ? (
+                        {unitType === "apple-size" ||
+                        unitType === "pomegranate-size" ? (
                           <>
                             <label htmlFor={`apple-size-${product.id}`}>
-                              Choose apple size
+                              {unitType === "pomegranate-size"
+                                ? "Choose pomegranate size"
+                                : "Choose apple size"}
                             </label>
+
                             <select
                               id={`apple-size-${product.id}`}
                               value={appleSize}
@@ -1341,6 +1351,7 @@ Thank you for choosing Farmcust!`;
                                   ? "Choose pieces"
                                   : "Choose weight"}
                             </label>
+
                             <select
                               id={`weight-${product.id}`}
                               value={selectedUnits}
@@ -1437,56 +1448,6 @@ Thank you for choosing Farmcust!`;
           }
         />
 
-        {/* Existing tracking section */}
-        <section className="tracking-section page-width" id="tracking">
-          <div className="tracking-content">
-            <span className="eyebrow">YOUR FARMCUST ORDER</span>
-
-            <h2>Track your delivery</h2>
-
-            <p>
-              Enter your order ID and registered mobile number
-              to check your delivery status.
-            </p>
-
-            <form onSubmit={trackOrder} className="tracking-form">
-              <input
-                type="text"
-                placeholder="Enter your Order ID"
-                value={trackingOrderId}
-                onChange={(event) =>
-                  setTrackingOrderId(event.target.value)
-                }
-                required
-              />
-
-              <input
-                type="tel"
-                placeholder="Registered mobile number"
-                value={trackingPhone}
-                onChange={(event) =>
-                  setTrackingPhone(event.target.value)
-                }
-                required
-              />
-
-              <button
-                type="submit"
-                className="primary-button"
-                disabled={trackingLoading}
-              >
-                {trackingLoading ? "Checking..." : "Track My Order"}
-              </button>
-            </form>
-
-            {trackingError && (
-              <p className="form-message">{trackingError}</p>
-            )}
-
-            <TrackingTimeline result={trackingResult} />
-          </div>
-        </section>
-
         <section className="promise-strip page-width">
           <div>
             <span>♧</span>
@@ -1544,7 +1505,7 @@ Thank you for choosing Farmcust!`;
         </div>
       )}
 
-      {/* Track Order popup */}
+      {/* Track Order popup - retained in the header */}
       {trackingOpen && (
         <div
           className="modal-backdrop"
@@ -1644,7 +1605,7 @@ Thank you for choosing Farmcust!`;
                     showNewPassword ? "Hide password" : "Show password"
                   }
                 >
-                 {showNewPassword ? "◎" : "◉"}
+                  {showNewPassword ? "◎" : "◉"}
                 </button>
               </div>
 
@@ -2096,11 +2057,11 @@ Thank you for choosing Farmcust!`;
                   {cartItems.map((item) => (
                     <div className="basket-item" key={item.id}>
                       <img
-  src={item.image}
-  alt={item.name}
-  loading="lazy"
-  decoding="async"
-/>
+                        src={item.image}
+                        alt={item.name}
+                        loading="lazy"
+                        decoding="async"
+                      />
 
                       <div className="basket-item-info">
                         <strong>{item.name}</strong>
