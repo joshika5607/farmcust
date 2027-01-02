@@ -72,6 +72,83 @@ function normalizeSearch(value) {
     .replace(/\s+/g, " ");
 }
 
+// COMPRESS IMAGE TO WEBP BEFORE UPLOADING
+// Smaller images help product photos load faster.
+function compressImageToWebP(file) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const image = new Image();
+
+    image.onload = () => {
+      try {
+        const maxDimension = 800;
+
+        const scale = Math.min(
+          1,
+          maxDimension / Math.max(image.width, image.height)
+        );
+
+        const canvas = document.createElement("canvas");
+
+        canvas.width = Math.round(image.width * scale);
+        canvas.height = Math.round(image.height * scale);
+
+        const context = canvas.getContext("2d");
+
+        if (!context) {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("Could not process this image."));
+          return;
+        }
+
+        context.drawImage(
+          image,
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+
+        canvas.toBlob(
+          (blob) => {
+            URL.revokeObjectURL(objectUrl);
+
+            if (!blob) {
+              reject(new Error("Image compression failed."));
+              return;
+            }
+
+            const compressedFile = new File(
+              [blob],
+              `${file.name.replace(/\.[^.]+$/, "")}.webp`,
+              { type: "image/webp" }
+            );
+
+            resolve(compressedFile);
+          },
+          "image/webp",
+          0.65
+        );
+      } catch (error) {
+        URL.revokeObjectURL(objectUrl);
+        reject(error);
+      }
+    };
+
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+
+      reject(
+        new Error(
+          "Could not read this image. Please try a JPG, PNG or WebP file."
+        )
+      );
+    };
+
+    image.src = objectUrl;
+  });
+}
+
 // PRODUCT PRICE TYPE
 function getAdminPriceType(name) {
   const product = (name || "").toLowerCase().trim();
@@ -144,6 +221,7 @@ function AdminPanel({ user, onProductsChanged }) {
   const [editingId, setEditingId] = useState(null);
 
   const [loading, setLoading] = useState(false);
+  const [imageUploading, setImageUploading] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [productsLoading, setProductsLoading] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
@@ -249,6 +327,90 @@ function AdminPanel({ user, onProductsChanged }) {
     }));
   }
 
+  // COMPRESS AND UPLOAD PRODUCT IMAGE
+  async function handleImageUpload(event) {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setMessage("Please select a JPG, PNG or WebP image.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > 15 * 1024 * 1024) {
+      setMessage("Please select an image smaller than 15 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    setImageUploading(true);
+    setMessage("Compressing your image...");
+
+    try {
+      const compressedFile = await compressImageToWebP(file);
+
+      const fileName =
+        typeof crypto !== "undefined" &&
+        typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+      const filePath = `products/${fileName}.webp`;
+
+      setMessage("Uploading optimized image...");
+
+      const { error: uploadError } = await supabase.storage
+        .from("product-images")
+        .upload(filePath, compressedFile, {
+          contentType: "image/webp",
+          cacheControl: "31536000",
+          upsert: false,
+        });
+
+      if (uploadError) {
+        throw uploadError;
+      }
+
+      const { data } = supabase.storage
+        .from("product-images")
+        .getPublicUrl(filePath);
+
+      if (!data?.publicUrl) {
+        throw new Error("Could not get the uploaded image URL.");
+      }
+
+      setForm((previous) => ({
+        ...previous,
+        image_url: data.publicUrl,
+      }));
+
+      const originalKB = (file.size / 1024).toFixed(1);
+      const compressedKB = (compressedFile.size / 1024).toFixed(1);
+
+      setMessage(
+        `Image uploaded successfully! ${originalKB} KB → ${compressedKB} KB.`
+      );
+    } catch (error) {
+      console.error("Product image upload error:", error);
+
+      setMessage(
+        "Image upload failed: " +
+          (error.message || "Please try again.")
+      );
+    } finally {
+      setImageUploading(false);
+      event.target.value = "";
+    }
+  }
+
   // EDIT PRODUCT
   function startEditing(product) {
     setEditingId(product.id);
@@ -282,10 +444,12 @@ function AdminPanel({ user, onProductsChanged }) {
         unitPrices.Small ??
         (priceType === "pomegranate-size" ? oldPrice : 160)
       ),
+
       mediumPrice: String(
         unitPrices.Medium ??
         (priceType === "pomegranate-size" ? oldPrice : 200)
       ),
+
       largePrice: String(
         unitPrices.Large ??
         (priceType === "pomegranate-size" ? oldPrice : 260)
@@ -311,6 +475,11 @@ function AdminPanel({ user, onProductsChanged }) {
   // SAVE PRODUCT
   async function saveProduct(event) {
     event.preventDefault();
+
+    if (imageUploading) {
+      setMessage("Please wait until the image upload finishes.");
+      return;
+    }
 
     if (!form.name.trim()) {
       setMessage("Please enter a product name.");
@@ -1032,8 +1201,55 @@ function AdminPanel({ user, onProductsChanged }) {
             />
           </label>
 
+          {/* IMAGE UPLOAD WITH AUTOMATIC WEBP COMPRESSION */}
+          <div style={{ gridColumn: "1 / -1" }}>
+            <label
+              style={{
+                display: "block",
+                fontWeight: 600,
+                fontSize: "14px",
+              }}
+            >
+              Upload Product Image
+
+              <input
+                style={inputStyle}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleImageUpload}
+                disabled={imageUploading || loading}
+              />
+            </label>
+
+            <p
+              style={{
+                color: "#718078",
+                fontSize: "12px",
+                margin: "7px 0 0",
+                lineHeight: 1.6,
+              }}
+            >
+              Select a JPG, PNG or WebP image. It will automatically be
+              resized to a maximum of 800 px and compressed to WebP
+              before uploading. Maximum original file size: 15 MB.
+            </p>
+
+            {imageUploading && (
+              <p
+                style={{
+                  color: "#176b43",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                }}
+              >
+                Please wait. Compressing and uploading image...
+              </p>
+            )}
+          </div>
+
+          {/* MANUAL IMAGE URL OPTION */}
           <label style={{ gridColumn: "1 / -1" }}>
-            Product Image URL
+            Or enter Product Image URL
 
             <input
               style={inputStyle}
@@ -1047,16 +1263,27 @@ function AdminPanel({ user, onProductsChanged }) {
 
           {form.image_url && (
             <div style={{ gridColumn: "1 / -1" }}>
+              <p
+                style={{
+                  color: "#176b43",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                }}
+              >
+                Image preview
+              </p>
+
               <img
                 src={form.image_url}
                 alt="Product preview"
                 loading="lazy"
                 decoding="async"
                 style={{
-                  width: "100px",
-                  height: "85px",
+                  width: "120px",
+                  height: "100px",
                   objectFit: "cover",
                   borderRadius: "8px",
+                  border: "1px solid #e5ebe6",
                 }}
                 onError={(event) => {
                   event.currentTarget.style.display = "none";
@@ -1089,13 +1316,15 @@ function AdminPanel({ user, onProductsChanged }) {
             <button
               type="submit"
               style={buttonStyle}
-              disabled={loading}
+              disabled={loading || imageUploading}
             >
-              {loading
-                ? "Saving..."
-                : editingId !== null
-                  ? "Update Product"
-                  : "Add Product"}
+              {imageUploading
+                ? "Uploading Image..."
+                : loading
+                  ? "Saving..."
+                  : editingId !== null
+                    ? "Update Product"
+                    : "Add Product"}
             </button>
 
             {editingId !== null && (
@@ -1107,6 +1336,7 @@ function AdminPanel({ user, onProductsChanged }) {
                   color: "#304c3b",
                 }}
                 onClick={resetForm}
+                disabled={loading || imageUploading}
               >
                 Cancel
               </button>
@@ -1115,7 +1345,17 @@ function AdminPanel({ user, onProductsChanged }) {
         </form>
 
         {message && (
-          <p style={{ color: "#176b43", fontSize: "14px" }}>
+          <p
+            style={{
+              color:
+                message.toLowerCase().includes("failed") ||
+                message.toLowerCase().includes("could not")
+                  ? "#c03939"
+                  : "#176b43",
+              fontSize: "14px",
+              overflowWrap: "anywhere",
+            }}
+          >
             {message}
           </p>
         )}
